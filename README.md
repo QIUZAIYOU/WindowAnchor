@@ -53,7 +53,7 @@
 
 仓库目前是私有的。有 `WINDOWANCHOR_UPDATE_TOKEN` 时，程序用 GitHub Releases API 找到最新版和 `latest.json`，再下载清单指向的 Windows 安装包。没有这个变量时，程序请求公开清单 `https://github.com/QIUZAIYOU/WindowAnchor/releases/latest/download/latest.json`；私有仓库对未认证请求返回 404，所以这种模式只有仓库公开后才能零配置工作。
 
-令牌只用于运行时给更新请求加 `Authorization` 头，不写入配置、不发给渲染进程，也不进日志。在不泄露令牌的其他进程里看不到它的值。
+令牌只用于运行时给更新请求加 `Authorization` 头，不写入配置、不发给渲染进程，也不进日志。
 
 更新清单 `latest.json` 里的 Windows x86_64 包及其 `.sig` 由发版脚本生成。安装包没有 Authenticode 代码签名证书，Windows 可能显示未知发布者或 SmartScreen 提示；这是发布者信誉问题，与更新包的 minisign 校验是两件事。
 
