@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidatePattern("^\d+\.\d+\.\d+$")][string]$Version,
     [switch]$BuildOnly
@@ -26,6 +26,7 @@ foreach ($noteLine in ((Get-Content -LiteralPath $notesPath -Raw).Trim() -split 
     $cleanLine = $noteLine
     if ($cleanLine -match '^#{1,6}\s+') { $cleanLine = $cleanLine -replace '^#{1,6}\s+', '' }
     elseif ($cleanLine -match '^-\s+') { $cleanLine = [string][char]0x2022 + ' ' + ($cleanLine -replace '^-\s+', '') }
+    $cleanLine = $cleanLine -replace '\*\*([^*]+)\*\*', '$1'
     $plainLines.Add($cleanLine)
 }
 $notes = $plainLines -join "`n"
