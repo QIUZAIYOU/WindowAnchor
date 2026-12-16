@@ -1,0 +1,94 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][ValidatePattern("^\d+\.\d+\.\d+$")][string]$Version,
+    [switch]$BuildOnly
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Split-Path -Parent $PSScriptRoot
+$Repo = "QIUZAIYOU/WindowAnchor"
+Set-Location -LiteralPath $Root
+
+# Version must be bumped in the manifest, Tauri config and lockfile before tagging.
+$manifest = Get-Content -LiteralPath "src-tauri/Cargo.toml" -Raw
+$manifestVersion = [regex]::Match($manifest, '(?ms)^\[package\]\s*\r?\n.*?^version\s*=\s*"([^"]+)"').Groups[1].Value
+$tauriVersion = (Get-Content -LiteralPath "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+$lock = Get-Content -LiteralPath "src-tauri/Cargo.lock" -Raw
+$lockVersion = [regex]::Match($lock, '(?ms)\[\[package\]\]\r?\nname = "window_anchor"\r?\nversion = "([^"]+)"').Groups[1].Value
+if (@($manifestVersion, $tauriVersion, $lockVersion) | Where-Object { $_ -ne $Version }) { throw "Version mismatch: want $Version; Cargo.toml=$manifestVersion tauri.conf.json=$tauriVersion Cargo.lock=$lockVersion" }
+Write-Host "Version $Version matches Cargo.toml, tauri.conf.json and Cargo.lock."
+
+$notesPath = Join-Path $Root "docs/releases/v$Version.md"
+if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "Write release notes first: $notesPath" }
+$notes = (Get-Content -LiteralPath $notesPath -Raw).Trim()
+
+& node --check ui/app.js
+if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
+& cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
+if ($LASTEXITCODE -ne 0) { throw "Rust tests failed." }
+
+$keyDir = Join-Path $env:USERPROFILE ".config\window-anchor"
+$keyPath = Join-Path $keyDir "updater.key"
+$passwordPath = Join-Path $keyDir "updater.password"
+if (-not (Test-Path -LiteralPath $keyPath) -or -not (Test-Path -LiteralPath $passwordPath)) { throw "Local updater signing key is missing from $keyDir. It must never be copied into the repository." }
+$env:TAURI_SIGNING_PRIVATE_KEY = $keyPath
+$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
+& cargo tauri build
+if ($LASTEXITCODE -ne 0) { throw "Tauri release build failed." }
+Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+
+$bundleDir = Join-Path $Root "src-tauri/target/release/bundle/nsis"
+$fileName = "WindowAnchor_${Version}_x64-setup.exe"
+$installer = Join-Path $bundleDir $fileName
+$signatureFile = "$installer.sig"
+if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Missing installer: $installer" }
+if (-not (Test-Path -LiteralPath $signatureFile -PathType Leaf)) { throw "Missing updater signature: $signatureFile" }
+$signature = (Get-Content -LiteralPath $signatureFile -Raw).Trim()
+if (-not $signature) { throw "Updater signature is empty." }
+
+$dist = Join-Path $Root "dist"
+New-Item -ItemType Directory -Force -Path $dist | Out-Null
+Copy-Item -LiteralPath $installer -Destination (Join-Path $dist $fileName) -Force
+Copy-Item -LiteralPath $signatureFile -Destination (Join-Path $dist "$fileName.sig") -Force
+$downloadUrl = "https://github.com/$Repo/releases/download/v$Version/$fileName"
+$manifestObj = [ordered]@{
+    version = $Version
+    notes = $notes
+    pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+    platforms = [ordered]@{ "windows-x86_64" = [ordered]@{ signature = $signature; url = $downloadUrl } }
+}
+$latestPath = Join-Path $dist "latest.json"
+$manifestObj | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $latestPath -Encoding utf8NoBOM
+$check = Get-Content -LiteralPath $latestPath -Raw | ConvertFrom-Json
+if ($check.version -ne $Version -or $check.platforms.'windows-x86_64'.url -ne $downloadUrl -or -not $check.platforms.'windows-x86_64'.signature) { throw "latest.json failed validation." }
+$hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+$length = (Get-Item -LiteralPath $installer).Length
+Write-Host "Installer: $fileName ($length bytes)"
+Write-Host "SHA-256: $hash"
+Write-Host "Update endpoint: $downloadUrl"
+
+if ($BuildOnly) { Write-Host "Build only; nothing was tagged or uploaded."; exit 0 }
+
+$dirty = & git status --porcelain
+if ($LASTEXITCODE -ne 0 -or $dirty) { throw "Commit version, notes and source changes before publishing. The working tree must be clean (ignored build outputs do not count)." }
+& git fetch origin main
+if ($LASTEXITCODE -ne 0) { throw "git fetch failed." }
+if ((& git rev-parse HEAD) -ne (& git rev-parse origin/main)) { throw "HEAD must match origin/main before tagging a release." }
+$tag = "v$Version"
+$tagCommit = & git rev-list -n 1 $tag 2>$null
+if ($LASTEXITCODE -eq 0) { if ($tagCommit -ne (& git rev-parse HEAD)) { throw "Tag $tag already points to another commit." } }
+else { & git tag -a $tag -m "WindowAnchor $tag"; if ($LASTEXITCODE -ne 0) { throw "Could not create git tag." } }
+& git push origin $tag
+if ($LASTEXITCODE -ne 0) { throw "Could not push tag $tag." }
+
+& gh release view $tag --repo $Repo *> $null
+$releaseExists = $LASTEXITCODE -eq 0
+if ($releaseExists) {
+    & gh release upload $tag (Join-Path $dist $fileName) $latestPath --repo $Repo --clobber
+    if ($LASTEXITCODE -ne 0) { throw "Release asset upload failed." }
+    & gh release edit $tag --repo $Repo --title "WindowAnchor v$Version" --notes-file $notesPath --latest
+} else {
+    & gh release create $tag (Join-Path $dist $fileName) $latestPath --repo $Repo --title "WindowAnchor v$Version" --notes-file $notesPath --latest
+}
+if ($LASTEXITCODE -ne 0) { throw "GitHub release publish failed." }
+Write-Host "Published https://github.com/$Repo/releases/tag/$tag (visibility left unchanged)."

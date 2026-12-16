@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop windows">
+  <title>开始使用 · WindowAnchor</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <c-rail active="rules" rules="0" />
+  <div class="workspace">
+    <c-topbar section="窗口规则" meta="还没有规则" />
+    <main class="page onboarding-page">
+      <div class="onboard-layout">
+        <section class="onboard-copy" aria-labelledby="onboard-title">
+          <p class="eyebrow">第一次使用</p>
+          <h1 class="onboard-title" id="onboard-title"><span class="title-line">把常用的窗口，</span><span class="title-line">放回<span class="onboard-accent">熟悉的位置</span>。</span></h1>
+          <p class="onboard-sub">WindowAnchor 记住应用第一次出现时的屏幕、大小和位置。以后每次启动，它都会照着你摆好的样子还原。</p>
+          <div class="onboard-actions">
+            <button class="btn btn-signal btn-onboard" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录第一个窗口</button>
+          </div>
+          <p class="onboard-micro"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-mouse-outline"></use></svg>点击后本窗口会隐藏 3 秒，请切换到想固定的程序。</p>
+          <ol class="onboard-steps">
+            <li class="onboard-step"><span class="step-num">01</span><div><span class="step-title">先把窗口摆好</span><p class="step-desc">把它移到想放的屏幕，拖到舒服的大小和位置。</p></div></li>
+            <li class="onboard-step"><span class="step-num">02</span><div><span class="step-title">点一下，让工具看一眼</span><p class="step-desc">点“记录第一个窗口”，再切到刚刚摆好的窗口。</p></div></li>
+            <li class="onboard-step"><span class="step-num">03</span><div><span class="step-title">下次启动自动归位</span><p class="step-desc">只处理每次启动后出现的第一扇主窗口，之后不再搬动。</p></div></li>
+          </ol>
+        </section>
+
+        <section class="onboard-art" aria-label="记录内容示意：一个普通的 Google Chrome 窗口被摆在主显示器上">
+          <div class="guide-canvas">
+            <div class="guide-top">
+              <span class="guide-kicker"><i class="sq"></i>你摆好的那一扇窗口</span>
+              <span class="guide-rule">示例 · 规则 01</span>
+            </div>
+            <div class="guide-monitor">
+              <div class="guide-mon-label"><span class="guide-mon-name">DELL U2723QE</span><span class="guide-role">主显示器</span><span class="guide-mon-res">2560 × 1440 · 150%</span></div>
+              <div class="guide-window">
+                <div class="gw-top"><span class="gw-mark">C</span><span class="gw-title">Google Chrome</span></div>
+                <div class="gw-meta"><span>普通窗口</span><span class="gw-size">1500 × 930</span></div>
+                <i class="guide-handle tl"></i><i class="guide-handle tr"></i><i class="guide-handle bl"></i><i class="guide-handle br"></i>
+              </div>
+            </div>
+            <div class="guide-bottom">
+              <p class="guide-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg>下次启动 Chrome 时，回到这组位置。</p>
+              <div class="guide-readouts" aria-label="记录的外框参数">
+                <div class="guide-readout"><span>左边距 X</span><strong>160 px</strong></div>
+                <div class="guide-readout"><span>上边距 Y</span><strong>170 px</strong></div>
+                <div class="guide-readout"><span>窗口外框</span><strong>1500 × 930</strong></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,470 @@
+use crate::activity::ActivityEvent;
+use crate::model::{connected_monitor, compute_placement, exe_display_name, exe_key, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, WindowState, CONFIG_VERSION};
+use crate::platform;
+use crate::state::{now_ms, Shared};
+use crate::store;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::process::Command;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    pub close_to_tray: bool,
+    pub auto_check_updates: bool,
+    pub last_update_check_ms: Option<u64>,
+}
+
+impl From<&Settings> for SettingsView {
+    fn from(s: &Settings) -> Self {
+        Self { close_to_tray: s.close_to_tray, auto_check_updates: s.auto_check_updates, last_update_check_ms: s.last_update_check_ms }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PathsView {
+    pub config: String,
+    pub log: String,
+    pub data: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectiveView {
+    pub target_device_path: String,
+    pub target_label: String,
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    pub local_x: i32,
+    pub local_y: i32,
+    pub fallback: bool,
+    pub adapted: bool,
+    pub maximized: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleView {
+    pub exe: String,
+    pub name: String,
+    pub enabled: bool,
+    pub monitor: MonitorKey,
+    pub layout: Layout,
+    pub window: SavedWindow,
+    pub state: WindowState,
+    pub recorded: Option<RecordedPlacement>,
+    pub recorded_at_ms: u64,
+    pub connected: bool,
+    pub effective: Option<EffectiveView>,
+    pub last_event: Option<ActivityEvent>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub version: String,
+    pub rules: Vec<RuleView>,
+    pub monitors: Vec<Monitor>,
+    pub paused: bool,
+    pub started_at_ms: u64,
+    pub autostart: bool,
+    pub warning: Option<String>,
+    pub settings: SettingsView,
+    pub paths: PathsView,
+    pub activity: Vec<ActivityEvent>,
+}
+
+fn view_rules(config: &Config, monitors: &[Monitor], events: &[ActivityEvent]) -> Vec<RuleView> {
+    config.rules.iter().map(|rule| {
+        let connected = connected_monitor(rule, monitors).is_some();
+        let effective = compute_placement(rule, monitors).map(|p| EffectiveView {
+            target_device_path: p.target.device_path.clone(),
+            target_label: p.target.label.clone(),
+            local_x: p.normal.left - p.target.work.left,
+            local_y: p.normal.top - p.target.work.top,
+            left: p.normal.left, top: p.normal.top, width: p.normal.width(), height: p.normal.height(),
+            fallback: p.fallback_to_primary, adapted: p.adapted, maximized: p.maximized,
+        });
+        let last_event = events.iter().rev().find(|e| e.exe == rule.exe).cloned();
+        RuleView {
+            exe: rule.exe.clone(), name: rule.name.clone(), enabled: rule.enabled, monitor: rule.monitor.clone(), layout: rule.layout.clone(), window: rule.window, state: rule.state,
+            recorded: rule.recorded.clone(), recorded_at_ms: rule.recorded_at_ms, connected, effective, last_event,
+        }
+    }).collect()
+}
+
+pub fn snapshot(shared: &Shared) -> Snapshot {
+    let monitors = platform::enumerate_monitors();
+    let (config, paused, warning, started_at_ms) = {
+        let state = shared.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        (state.config.clone(), state.paused, state.warning.clone(), state.started_at_ms)
+    };
+    let events = shared.activity.lock().map(|e| e.clone()).unwrap_or_default();
+    let data = store::data_dir();
+    Snapshot {
+        version: env!("CARGO_PKG_VERSION").into(),
+        rules: view_rules(&config, &monitors, &events),
+        monitors,
+        paused,
+        started_at_ms,
+        autostart: crate::autostart::is_enabled(),
+        warning,
+        settings: SettingsView::from(&config.settings),
+        paths: PathsView { config: store::config_path().to_string_lossy().into(), log: store::log_path().to_string_lossy().into(), data: data.to_string_lossy().into() },
+        activity: events,
+    }
+}
+
+#[tauri::command]
+pub fn get_snapshot(shared: State<'_, Arc<Shared>>) -> Snapshot {
+    snapshot(shared.inner())
+}
+
+#[tauri::command]
+pub fn recheck_displays(shared: State<'_, Arc<Shared>>) -> Snapshot {
+    snapshot(shared.inner())
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct RuleInput {
+    pub exe: String,
+    pub name: String,
+    pub monitor: MonitorKey,
+    pub state: WindowState,
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+fn same_monitor_key(a: &MonitorKey, b: &MonitorKey) -> bool {
+    match (a.hardware_key.as_deref().filter(|s| !s.is_empty()), b.hardware_key.as_deref().filter(|s| !s.is_empty())) {
+        (Some(x), Some(y)) if x == y => true,
+        _ => a.device_path.eq_ignore_ascii_case(&b.device_path),
+    }
+}
+
+fn resolve_target(requested: &MonitorKey, existing: Option<&Rule>, monitors: &[Monitor]) -> Result<(MonitorKey, Layout), String> {
+    if let Some(found) = monitors.iter().find(|m| same_monitor_key(&m.key(), requested)) {
+        return Ok((found.key(), found.layout()));
+    }
+    if let Some(old) = existing {
+        if same_monitor_key(&old.monitor, requested) {
+            return Ok((old.monitor.clone(), old.layout.clone()));
+        }
+        return Err("monitor: 所选显示器现在没有连接，请选择一台在线的显示器。".into());
+    }
+    Err("monitor: 所选显示器现在没有连接，请重新选择。".into())
+}
+
+fn validate_geometry(layout: &Layout, state: WindowState, x: i32, y: i32, w: i32, h: i32) -> Result<SavedWindow, String> {
+    let max_w = layout.work_w.max(1);
+    let max_h = layout.work_h.max(1);
+    if w <= 0 { return Err("w: 窗口宽度必须是大于 0 的整数。".into()); }
+    if h <= 0 { return Err("h: 窗口高度必须是大于 0 的整数。".into()); }
+    if w > max_w { return Err(format!("w: 这块屏幕的工作区只有 {max_w} px 宽，请把宽度改小。")); }
+    if h > max_h { return Err(format!("h: 这块屏幕的工作区只有 {max_h} px 高，请把高度改小。")); }
+    if x < 0 || x > max_w - w { return Err(format!("x: 保持窗口在屏幕内时，X 应在 0 到 {} 之间。", max_w - w)); }
+    if y < 0 || y > max_h - h { return Err(format!("y: 保持窗口在屏幕内时，Y 应在 0 到 {} 之间。", max_h - h)); }
+    let _ = state;
+    Ok(SavedWindow { x, y, w, h })
+}
+
+fn build_rule(input: &RuleInput, existing: Option<&Rule>, monitors: &[Monitor]) -> Result<Rule, String> {
+    let exe = exe_key(&input.exe);
+    if exe.is_empty() { return Err("exe: 读不到程序路径。".into()); }
+    if let Some(old) = existing {
+        if old.exe != exe { return Err("exe: 规则身份不匹配，请刷新后重试。".into()); }
+    }
+    let (monitor, layout) = resolve_target(&input.monitor, existing, monitors)?;
+    let window = validate_geometry(&layout, input.state, input.x, input.y, input.w, input.h)?;
+    let recorded_db = input.name.trim();
+    let name = if recorded_db.is_empty() { exe_display_name(&exe) } else { recorded_db.chars().take(120).collect() };
+    let mut rule = Rule {
+        exe: exe.clone(), name, enabled: existing.map(|r| r.enabled).unwrap_or(true),
+        monitor, layout, window, state: input.state,
+        recorded: None, recorded_at_ms: now_ms(),
+    };
+    match existing {
+        Some(old) => {
+            rule.name = old.name.clone();
+            rule.enabled = old.enabled;
+            rule.recorded = old.recorded.clone().or_else(|| Some(old.snapshot()));
+            rule.recorded_at_ms = old.recorded_at_ms;
+        }
+        None => rule.recorded = Some(rule.snapshot()),
+    }
+    Ok(rule)
+}
+
+fn mutate<F>(shared: &Shared, action: F) -> Result<(), String>
+where F: FnOnce(&mut Config) -> Result<(), String> {
+    let mut state = shared.inner.lock().map_err(|_| "程序状态暂时不可用，请重试。".to_string())?;
+    let mut candidate = state.config.clone();
+    action(&mut candidate)?;
+    candidate.version = CONFIG_VERSION;
+    store::save(&candidate).map_err(|e| format!("保存失败，没有改动任何设置：{e}"))?;
+    state.config = candidate;
+    drop(state);
+    shared.notify_changed();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn create_rule(input: RuleInput, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let monitors = platform::enumerate_monitors();
+    let rule = build_rule(&input, None, &monitors)?;
+    mutate(shared.inner(), |config| {
+        if config.rules.iter().any(|r| r.exe == rule.exe) {
+            return Err("already_exists: 这个程序已经有一条规则，请重新记录并选择是否覆盖。".into());
+        }
+        config.rules.push(rule.clone());
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn replace_rule(exe: String, input: RuleInput, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let exe = exe_key(&exe);
+    let monitors = platform::enumerate_monitors();
+    mutate(shared.inner(), |config| {
+        let index = config.rules.iter().position(|r| r.exe == exe).ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
+        if input.exe != exe {
+            return Err("exe: 本次记录的程序与原规则不一致，不能覆盖。".into());
+        }
+        let mut replacement = build_rule(&input, None, &monitors)?;
+        replacement.enabled = true;
+        replacement.recorded = Some(replacement.snapshot());
+        replacement.recorded_at_ms = now_ms();
+        config.rules[index] = replacement;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn update_rule(exe: String, input: RuleInput, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let exe = exe_key(&exe);
+    let monitors = platform::enumerate_monitors();
+    mutate(shared.inner(), |config| {
+        let index = config.rules.iter().position(|r| r.exe == exe).ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
+        let old = config.rules[index].clone();
+        let updated = build_rule(&input, Some(&old), &monitors)?;
+        config.rules[index] = updated;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn set_rule_enabled(exe: String, enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| {
+        let rule = config.rules.iter_mut().find(|r| r.exe == exe).ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
+        rule.enabled = enabled;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn delete_rule(exe: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| {
+        let before = config.rules.len();
+        config.rules.retain(|r| r.exe != exe);
+        if config.rules.len() == before { return Err("这条规则已经不在列表里。".into()); }
+        Ok(())
+    })
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureResult {
+    pub ok: bool,
+    pub rule: Option<Rule>,
+    pub error: Option<String>,
+}
+
+fn fit_capture(mut rule: Rule) -> Rule {
+    let ww = rule.layout.work_w.max(1);
+    let wh = rule.layout.work_h.max(1);
+    rule.window.w = rule.window.w.clamp(1, ww);
+    rule.window.h = rule.window.h.clamp(1, wh);
+    rule.window.x = rule.window.x.clamp(0, ww - rule.window.w);
+    rule.window.y = rule.window.y.clamp(0, wh - rule.window.h);
+    rule.recorded = Some(rule.snapshot());
+    rule.recorded_at_ms = now_ms();
+    rule
+}
+
+#[tauri::command]
+pub fn begin_capture(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let shared_arc = shared.inner().clone();
+    if shared_arc.capturing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("已经在等待记录下一个窗口，请先切换想固定的程序。".into());
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        shared_arc.capturing.store(false, Ordering::SeqCst);
+        return Err("主窗口不存在，请重新打开程序。".into());
+    };
+    if let Err(error) = window.hide() {
+        shared_arc.capturing.store(false, Ordering::SeqCst);
+        return Err(format!("无法暂时隐藏本窗口：{error}"));
+    }
+    let emitting_app = app.clone();
+    let finished_app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        let captured = platform::capture_foreground().map(fit_capture).map_err(|e| format!("这次没有记录成功：{e}"));
+        if let Some(window) = finished_app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        let payload = match captured {
+            Ok(rule) => CaptureResult { ok: true, rule: Some(rule), error: None },
+            Err(error) => CaptureResult { ok: false, rule: None, error: Some(error) },
+        };
+        shared_arc.capturing.store(false, Ordering::SeqCst);
+        let _ = emitting_app.emit("capture-ready", payload);
+    });
+    Ok(())
+}
+
+pub fn pause_internal(app: &AppHandle, shared: &Arc<Shared>, tray: &crate::tray::TrayState, value: Option<bool>) -> bool {
+    let now_paused = {
+        let Ok(mut state) = shared.inner.lock() else { return shared.is_paused() };
+        if let Some(value) = value { state.paused = value; } else { state.paused = !state.paused; }
+        state.paused
+    };
+    crate::tray::sync_tray(app, tray, now_paused);
+    crate::store::log_line(if now_paused { "watcher paused" } else { "watcher resumed" });
+    shared.notify_changed();
+    now_paused
+}
+
+#[tauri::command]
+pub fn set_paused(paused: bool, app: AppHandle, shared: State<'_, Arc<Shared>>, tray: State<'_, crate::tray::TrayState>) -> Result<bool, String> {
+    Ok(pause_internal(&app, shared.inner(), tray.inner(), Some(paused)))
+}
+
+#[tauri::command]
+pub fn set_autostart(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    crate::autostart::set_enabled(enabled).map_err(|e| format!("开机启动设置没有保存：{e}"))?;
+    shared.notify_changed();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_close_to_tray(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.close_to_tray = enabled; Ok(()) })
+}
+
+#[tauri::command]
+pub fn set_auto_check_updates(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.auto_check_updates = enabled; Ok(()) })
+}
+
+#[tauri::command]
+pub fn dismiss_warning(shared: State<'_, Arc<Shared>>) {
+    shared.dismiss_warning();
+}
+
+#[tauri::command]
+pub fn open_data_folder() -> Result<(), String> {
+    let dir = store::data_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("打不开数据文件夹：{e}"))?;
+    Command::new("explorer.exe").arg(&dir).spawn().map_err(|e| format!("打不开数据文件夹：{e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_log_file() -> Result<(), String> {
+    let dir = store::data_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("打不开日志：{e}"))?;
+    let path = store::log_path();
+    fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| format!("打不开日志：{e}"))?;
+    Command::new("explorer.exe").arg(&path).spawn().map_err(|e| format!("打不开日志：{e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn copy_path(kind: String, app: AppHandle) -> Result<(), String> {
+    let path = match kind.as_str() {
+        "config" => store::config_path(),
+        "log" => store::log_path(),
+        "folder" => store::data_dir(),
+        _ => return Err("未知的路径种类。".into()),
+    };
+    app.clipboard().write_text(path.to_string_lossy().to_string()).map_err(|e| format!("没有复制成功：{e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Rect;
+
+    fn monitor(device: &str, w: i32, h: i32) -> Monitor {
+        Monitor { device_path: device.into(), hardware_key: None, label: "Test".into(), bounds: Rect { left: 0, top: 0, right: w, bottom: h }, work: Rect { left: 0, top: 0, right: w, bottom: h - 40 }, dpi: 96, rotation: 1, primary: true }
+    }
+    fn input(mon: &Monitor, x: i32, y: i32, w: i32, h: i32) -> RuleInput {
+        RuleInput { exe: "C:\\Apps\\Demo.EXE".into(), name: "Demo".into(), monitor: mon.key(), state: WindowState::Normal, x, y, w, h }
+    }
+
+    #[test]
+    fn new_rules_keep_a_snapshot_and_canonical_identity() {
+        let m = monitor("A", 1920, 1080);
+        let r = build_rule(&input(&m, 100, 80, 800, 600), None, &[m.clone()]).unwrap();
+        assert_eq!(r.exe, "c:\\apps\\demo.exe");
+        assert_eq!(r.recorded.as_ref().unwrap().window, SavedWindow { x: 100, y: 80, w: 800, h: 600 });
+        assert_eq!(r.state, WindowState::Normal);
+    }
+
+    #[test]
+    fn invalid_geometry_is_rejected_with_the_field_name() {
+        let m = monitor("A", 1920, 1080);
+        for (x, y, w, h, field) in [(-1,0,800,600,"x"), (0,-2,800,600,"y"), (0,0,0,600,"w"), (0,0,800,0,"h"), (1300,0,800,600,"x"), (0,800,800,600,"y"), (0,0,2000,600,"w"), (0,0,800,2000,"h")] {
+            let error = build_rule(&input(&m, x, y, w, h), None, &[m.clone()]).unwrap_err();
+            assert!(error.starts_with(&format!("{field}:")), "expected {field}, got {error}");
+        }
+    }
+
+    #[test]
+    fn manual_save_keeps_the_recorded_snapshot() {
+        let a = monitor("A", 1920, 1080);
+        let mut b = monitor("B", 2560, 1440);
+        b.primary = false;
+        let old = build_rule(&input(&a, 100, 80, 800, 600), None, &[a.clone()]).unwrap();
+        let mut edited = input(&b, 200, 120, 1000, 700);
+        edited.name = "ignored".into();
+        let new = build_rule(&edited, Some(&old), &[a.clone(), b.clone()]).unwrap();
+        assert_eq!(new.window, SavedWindow { x: 200, y: 120, w: 1000, h: 700 });
+        assert_eq!(new.monitor.device_path, "B");
+        assert_eq!(new.layout.width, 2560);
+        assert_eq!(new.recorded.as_ref().unwrap().window, SavedWindow { x: 100, y: 80, w: 800, h: 600 });
+        assert_eq!(new.name, "Demo");
+    }
+
+    #[test]
+    fn disconnected_existing_target_can_be_edited_but_a_new_target_must_be_online() {
+        let a = monitor("A", 1920, 1080);
+        let b = monitor("B", 1920, 1080);
+        let old = build_rule(&input(&a, 100, 80, 800, 600), None, &[a.clone()]).unwrap();
+        let edited = build_rule(&input(&a, 110, 90, 800, 600), Some(&old), &[b.clone()]).unwrap();
+        assert_eq!(edited.monitor.device_path, "A");
+        let error = build_rule(&input(&a, 0, 0, 800, 600), None, &[b.clone()]).unwrap_err();
+        assert!(error.starts_with("monitor:"));
+    }
+
+    #[test]
+    fn capture_is_clamped_into_the_current_work_area() {
+        let m = monitor("A", 1920, 1080);
+        let raw = build_rule(&input(&m, 100, 80, 800, 600), None, &[m.clone()]).unwrap();
+        let clamped = fit_capture(Rule { window: SavedWindow { x: -90, y: 900, w: 2400, h: 900 }, ..raw });
+        assert_eq!(clamped.window, SavedWindow { x: 0, y: 140, w: 1920, h: 900 });
+        assert_eq!(clamped.recorded.as_ref().unwrap().window, clamped.window);
+    }
+}

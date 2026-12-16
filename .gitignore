@@ -1,0 +1,22 @@
+# Local tool state, QA profiles and release logs
+/.artifacts/
+*.log
+
+# Rust build trees
+/target/
+/src-tauri/target/
+
+# Local packaged outputs (published as GitHub release assets)
+/dist/
+
+# Signing material and environment files never belong in git
+*.key
+*.pem
+updater.password
+.env
+.env.*
+.env.local
+
+node_modules/
+Thumbs.db
+.DS_Store
