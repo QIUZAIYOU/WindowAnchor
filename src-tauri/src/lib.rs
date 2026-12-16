@@ -5,6 +5,7 @@ pub mod commands;
 pub mod elevation;
 pub mod model;
 pub mod platform;
+pub mod program;
 pub mod state;
 pub mod store;
 pub mod tray;
@@ -20,6 +21,7 @@ pub fn run() {
     // Keep the app a normal desktop process launched directly by Windows; the child inherits the
     // original --background mode and runs the UI and watcher with the elevated token.
     if !elevation::ensure_elevated() { return; }
+    store::prepare_storage();
     platform::enable_per_monitor_dpi_awareness();
     let loaded = store::load();
     let activity = store::load_activity();
@@ -42,6 +44,7 @@ pub fn run() {
             commands::get_snapshot,
             commands::recheck_displays,
             commands::list_open_programs,
+            commands::get_program_icons,
             commands::create_rule,
             commands::replace_rule,
             commands::update_rule,
@@ -59,11 +62,11 @@ pub fn run() {
             commands::set_close_to_tray,
             commands::set_auto_check_updates,
             commands::dismiss_warning,
-            commands::open_data_folder,
+            commands::open_storage_folder,
             commands::open_log_file,
             commands::copy_path,
-            commands::choose_data_folder,
-            commands::move_data_folder,
+            commands::choose_storage_folder,
+            commands::migrate_storage_folder,
             updater::get_update_state,
             updater::check_for_update,
             updater::install_update,

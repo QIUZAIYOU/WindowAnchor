@@ -42,7 +42,7 @@ if (-not $notes.Trim()) { throw 'Release notes are empty.' }
 if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
 & node --check installer-ui/ui/app.js
 if ($LASTEXITCODE -ne 0) { throw "Setup frontend syntax check failed." }
-& node --test scripts/tests/preview-geometry.test.mjs
+& node --test tests/geometry.test.mjs scripts/tests/preview-geometry.test.mjs
 if ($LASTEXITCODE -ne 0) { throw "Preview geometry tests failed." }
 & cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
 if ($LASTEXITCODE -ne 0) { throw "Rust tests failed." }

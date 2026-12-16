@@ -875,9 +875,9 @@ Section Uninstall
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
 
-  ; WindowAnchor keeps user data in %LOCALAPPDATA%\WindowAnchor, separate from
-  ; the install folder. Uninstalling removes program files, shortcuts and the
-  ; startup entry, and never touches rules, history, logs or backups.
+  ; User data lives in data, config and logs beside the program (or custom paths).
+  ; Uninstalling removes program files, shortcuts and the startup entry. It never
+  ; recursively deletes those folders, rules, history, logs or backups.
 
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
@@ -897,26 +897,20 @@ Function RestorePreviousInstallLocation
 FunctionEnd
 
 Function WaSwitchDataLocation
-  ; Keep the bootstrap anchor in LocalAppData; point the app at data beside the new installation.
-  ; Existing legacy files are copied first and left untouched, so a failed copy never loses data.
+  ; Fresh installs keep all three folders beside the program. Existing choices in the
+  ; LocalAppData bootstrap pointer are never overwritten here.
+  CreateDirectory "$INSTDIR\data"
+  CreateDirectory "$INSTDIR\config"
+  CreateDirectory "$INSTDIR\logs"
   StrCpy $R8 "$LOCALAPPDATA\WindowAnchor"
-  StrCpy $R7 "D:\QIAN\WindowAnchor\data"
+  IfFileExists "$R8\storage-location.json" wa_data_done 0
+  ; Very old installs kept mixed files in LocalAppData. Stage them in install\data without
+  ; removing the source; the updated app splits them into the three defaults on first start.
+  IfFileExists "$R8\config.json" 0 wa_data_done
+  StrCpy $R7 "$INSTDIR\data"
+  IfFileExists "$R7\config.json" wa_data_done 0
   ClearErrors
-  CreateDirectory "$R7"
-  IfErrors wa_data_done
-  IfFileExists "$R7\config.json" wa_data_marker
-  IfFileExists "$R8\config.json" 0 wa_data_marker
   CopyFiles /SILENT "$R8\*.*" "$R7"
-  IfErrors wa_data_done
-  IfFileExists "$R7\config.json" 0 wa_data_done
-  wa_data_marker:
-  CreateDirectory "$R8"
-  ClearErrors
-  FileOpen $R9 "$R8\storage-location.json" w
-  IfErrors wa_data_done
-  FileWrite $R9 '{"version":1,"dataDir":"D:\\QIAN\\WindowAnchor\\data"}'
-  FileWrite $R9 "$\n"
-  FileClose $R9
   wa_data_done:
 FunctionEnd
 

@@ -335,6 +335,7 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .disp-res { color: #8DA99C; font-family: var(--font-mono); font-size: 11px; letter-spacing: .005em; }
 .topology-world .win { border-radius: 7px; padding: 10px 12px; gap: 3px; align-items: stretch; }
 .topology-world .win.is-active { padding: 10px 12px; }
+.topology-world .win.is-maximized { border-radius: inherit; box-shadow: none; }
 .topology-world .win-top { gap: 6px; }
 .topology-world .win-monogram { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
 .topology-world .win-name { font-size: 13px; line-height: 1.2; }
@@ -533,6 +534,7 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .data-actions { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
 .data-btn { height: 30px; padding: 0 9px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--surface); color: #2C4C3F; font-size: 11px; font-weight: 600; white-space: nowrap; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .data-btn:hover { background: #F9FBF9; border-color: #A8B9B0; }
+.data-btn:disabled { opacity: .5; cursor: not-allowed; }
 .data-btn .icon { width: 14px; height: 14px; }
 .icon-action { width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: #5A7066; }
 .icon-action:hover { background: #F6F9F6; color: var(--ink); }
@@ -679,6 +681,11 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .policy.is-warning > .icon { color: #A5681A; }
 .policy.is-warning strong { color: #6A400F; }
 
+
+/* Real executable icons replace the typographic placeholder once extracted. */
+.app-tile.has-real-icon, .mini-tile.has-real-icon { padding: 0; overflow: hidden; color: transparent; background: transparent; box-shadow: none; font-size: 0; letter-spacing: 0; }
+.has-real-icon .program-icon-img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
+.rule-item.is-selected .app-tile.has-real-icon, .rule-item.is-disabled .app-tile.has-real-icon { padding: 3px; background: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(16,43,36,.08), 0 1px 3px rgba(11,33,25,.14); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
 }

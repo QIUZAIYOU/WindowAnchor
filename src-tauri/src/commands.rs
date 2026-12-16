@@ -1,6 +1,7 @@
 use crate::activity::ActivityEvent;
-use crate::model::{connected_monitor, compute_placement, exe_display_name, exe_key, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, WindowState, CONFIG_VERSION};
+use crate::model::{connected_monitor, compute_placement, exe_key, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, WindowState, CONFIG_VERSION};
 use crate::platform;
+use crate::program;
 use crate::state::{now_ms, Shared};
 use crate::store;
 use serde::{Deserialize, Serialize};
@@ -25,10 +26,13 @@ impl From<&Settings> for SettingsView {
 }
 
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PathsView {
-    pub config: String,
-    pub log: String,
-    pub data: String,
+    pub data_dir: String,
+    pub config_dir: String,
+    pub log_dir: String,
+    pub config_file: String,
+    pub log_file: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -92,7 +96,7 @@ fn view_rules(config: &Config, monitors: &[Monitor], events: &[ActivityEvent]) -
         });
         let last_event = events.iter().rev().find(|e| e.exe == rule.exe).cloned();
         RuleView {
-            exe: rule.exe.clone(), name: rule.name.clone(), enabled: rule.enabled, monitor: rule.monitor.clone(), layout: rule.layout.clone(), window: rule.window, state: rule.state,
+            exe: rule.exe.clone(), name: program::display_name(&rule.exe), enabled: rule.enabled, monitor: rule.monitor.clone(), layout: rule.layout.clone(), window: rule.window, state: rule.state,
             recorded: rule.recorded.clone(), recorded_at_ms: rule.recorded_at_ms, connected, effective, last_event,
         }
     }).collect()
@@ -105,7 +109,9 @@ pub fn snapshot(shared: &Shared) -> Snapshot {
         (state.config.clone(), state.paused, state.warning.clone(), state.started_at_ms)
     };
     let events = shared.activity.lock().map(|e| e.clone()).unwrap_or_default();
-    let data = store::data_dir();
+    let config_file = store::config_path();
+    let log_file = store::log_path();
+    let dir_text = |path: &std::path::Path| path.to_string_lossy().into();
     Snapshot {
         version: env!("CARGO_PKG_VERSION").into(),
         rules: view_rules(&config, &monitors, &events),
@@ -113,9 +119,15 @@ pub fn snapshot(shared: &Shared) -> Snapshot {
         paused,
         started_at_ms,
         autostart: crate::autostart::is_enabled(),
-        warning,
+        warning: warning.or_else(store::storage_warning),
         settings: SettingsView::from(&config.settings),
-        paths: PathsView { config: store::config_path().to_string_lossy().into(), log: store::log_path().to_string_lossy().into(), data: data.to_string_lossy().into() },
+        paths: PathsView {
+            data_dir: dir_text(&store::data_dir()),
+            config_dir: config_file.parent().map(dir_text).unwrap_or_default(),
+            log_dir: log_file.parent().map(dir_text).unwrap_or_default(),
+            config_file: dir_text(&config_file),
+            log_file: dir_text(&log_file),
+        },
         activity: events,
     }
 }
@@ -134,6 +146,19 @@ pub fn recheck_displays(shared: State<'_, Arc<Shared>>) -> Snapshot {
 #[tauri::command]
 pub fn list_open_programs() -> Vec<crate::model::OpenProgram> {
     platform::list_open_programs()
+}
+
+/// Read-only, batched icon lookup for the visible program lists.
+#[tauri::command]
+pub fn get_program_icons(exes: Vec<String>) -> std::collections::HashMap<String, String> {
+    let mut icons = std::collections::HashMap::new();
+    for exe in exes.into_iter().take(256) {
+        let key = exe_key(&exe);
+        if !key.is_empty() && !icons.contains_key(&key) {
+            if let Some(icon) = program::icon_data_url(&key) { icons.insert(key, icon); }
+        }
+    }
+    icons
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -190,7 +215,7 @@ fn build_rule(input: &RuleInput, existing: Option<&Rule>, monitors: &[Monitor]) 
     let (monitor, layout) = resolve_target(&input.monitor, existing, monitors)?;
     let window = validate_geometry(&layout, input.state, input.x, input.y, input.w, input.h)?;
     let recorded_db = input.name.trim();
-    let name = if recorded_db.is_empty() { exe_display_name(&exe) } else { recorded_db.chars().take(120).collect() };
+    let name = if recorded_db.is_empty() { program::display_name(&exe) } else { recorded_db.chars().take(120).collect() };
     let mut rule = Rule {
         exe: exe.clone(), name, enabled: existing.map(|r| r.enabled).unwrap_or(true),
         monitor, layout, window, state: input.state,
@@ -415,10 +440,10 @@ pub fn dismiss_warning(shared: State<'_, Arc<Shared>>) {
     shared.dismiss_warning();
 }
 
-/// Native picker; cancelling is not an error.
+/// Native picker for one category; cancelling is not an error.
 #[tauri::command]
-pub fn choose_data_folder(app: AppHandle) -> Result<Option<String>, String> {
-    use windows::core::{w, IUnknown};
+pub fn choose_storage_folder(kind: String, app: AppHandle) -> Result<Option<String>, String> {
+    use windows::core::IUnknown;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
     use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
@@ -429,9 +454,16 @@ pub fn choose_data_folder(app: AppHandle) -> Result<Option<String>, String> {
     let _com = ComScope(hr.is_ok());
     let dialog: IFileOpenDialog = unsafe { CoCreateInstance(&FileOpenDialog, None::<&IUnknown>, CLSCTX_INPROC_SERVER) }
         .map_err(|error| format!("无法打开文件夹选择窗口：{error}"))?;
+    let title = match kind.as_str() {
+        "data" => "选择 WindowAnchor 运行数据的保存位置",
+        "config" => "选择 WindowAnchor 配置文件的保存位置",
+        "logs" => "选择 WindowAnchor 运行日志的保存位置",
+        _ => return Err("未知的文件夹类别。".into()),
+    };
+    let wide_title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         dialog.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR).map_err(|error| format!("无法设置文件夹选择窗口：{error}"))?;
-        dialog.SetTitle(w!("选择 WindowAnchor 数据与日志的保存位置")).map_err(|error| format!("无法设置文件夹选择窗口：{error}"))?;
+        dialog.SetTitle(windows::core::PCWSTR(wide_title.as_ptr())).map_err(|error| format!("无法设置文件夹选择窗口：{error}"))?;
     }
     let parent = app.get_webview_window("main").and_then(|window| window.hwnd().ok()).map(|handle| HWND(handle.0 as *mut std::ffi::c_void));
     if let Err(error) = unsafe { dialog.Show(parent) } {
@@ -450,24 +482,32 @@ pub fn choose_data_folder(app: AppHandle) -> Result<Option<String>, String> {
 pub struct MoveDataResult { pub snapshot: Snapshot, pub message: String }
 
 #[tauri::command]
-pub fn move_data_folder(path: String, shared: State<'_, Arc<Shared>>) -> Result<MoveDataResult, String> {
-    let message = store::migrate_data_dir(&path)?;
+pub fn migrate_storage_folder(kind: String, path: String, shared: State<'_, Arc<Shared>>) -> Result<MoveDataResult, String> {
+    let message = store::migrate_storage(&kind, &path)?;
     Ok(MoveDataResult { snapshot: snapshot(shared.inner()), message })
 }
 
+fn storage_directory(kind: &str) -> Result<std::path::PathBuf, String> {
+    match kind {
+        "data" => Ok(store::data_dir()),
+        "config" => store::config_path().parent().map(|p| p.to_path_buf()).ok_or_else(|| "找不到配置文件夹。".to_string()),
+        "logs" => store::log_path().parent().map(|p| p.to_path_buf()).ok_or_else(|| "找不到日志文件夹。".to_string()),
+        _ => Err("未知的文件夹类别。".into()),
+    }
+}
+
 #[tauri::command]
-pub fn open_data_folder() -> Result<(), String> {
-    let dir = store::data_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("打不开数据文件夹：{e}"))?;
-    Command::new("explorer.exe").arg(&dir).spawn().map_err(|e| format!("打不开数据文件夹：{e}"))?;
+pub fn open_storage_folder(kind: String) -> Result<(), String> {
+    let dir = storage_directory(&kind)?;
+    fs::create_dir_all(&dir).map_err(|e| format!("打不开文件夹：{e}"))?;
+    Command::new("explorer.exe").arg(&dir).spawn().map_err(|e| format!("打不开文件夹：{e}"))?;
     Ok(())
 }
 
 #[tauri::command]
 pub fn open_log_file() -> Result<(), String> {
-    let dir = store::data_dir();
-    fs::create_dir_all(&dir).map_err(|e| format!("打不开日志：{e}"))?;
     let path = store::log_path();
+    if let Some(dir) = path.parent() { fs::create_dir_all(dir).map_err(|e| format!("打不开日志：{e}"))?; }
     fs::OpenOptions::new().create(true).append(true).open(&path).map_err(|e| format!("打不开日志：{e}"))?;
     Command::new("explorer.exe").arg(&path).spawn().map_err(|e| format!("打不开日志：{e}"))?;
     Ok(())
@@ -478,7 +518,9 @@ pub fn copy_path(kind: String, app: AppHandle) -> Result<(), String> {
     let path = match kind.as_str() {
         "config" => store::config_path(),
         "log" => store::log_path(),
-        "folder" => store::data_dir(),
+        "data" => store::data_dir(),
+        "config-dir" => storage_directory("config")?,
+        "logs-dir" => storage_directory("logs")?,
         _ => return Err("未知的路径种类。".into()),
     };
     app.clipboard().write_text(path.to_string_lossy().to_string()).map_err(|e| format!("没有复制成功：{e}"))

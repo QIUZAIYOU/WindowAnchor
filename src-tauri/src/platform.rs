@@ -1,4 +1,4 @@
-use crate::model::{exe_display_name, exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule, SavedWindow, TargetStatus, TargetWindowState, WindowState};
+use crate::model::{exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule, SavedWindow, TargetStatus, TargetWindowState, WindowState};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{c_void, OsString};
 use std::mem::{size_of, zeroed};
@@ -732,7 +732,7 @@ fn capture_window(hwnd: HWND) -> Result<Rule, String> {
     let placement = RecordedPlacement { monitor: m.info.key(), layout: m.info.layout(), window, state };
     Ok(Rule {
         exe: exe.clone(),
-        name: exe_display_name(&exe),
+        name: crate::program::display_name(&exe),
         enabled: true,
         monitor: placement.monitor.clone(),
         layout: placement.layout.clone(),
@@ -789,7 +789,7 @@ fn open_program_from_window(value: isize) -> Option<OpenProgram> {
         visible_frame(value).unwrap_or_else(|| rect_from(wp.rcNormalPosition))
     } else { visible_for_outer(rect_from(wp.rcNormalPosition), cached_insets(value).unwrap_or_default()) };
     let window = normalised_draft(&m.info, raw, state, iconic);
-    Some(OpenProgram { exe: exe.clone(), name: exe_display_name(&exe), monitor: m.info.key(), layout: m.info.layout(), window, state, minimized: iconic })
+    Some(OpenProgram { exe: exe.clone(), name: crate::program::display_name(&exe), monitor: m.info.key(), layout: m.info.layout(), window, state, minimized: iconic })
 }
 
 /// Choose among currently open main windows without touching them. One row per executable; a normal

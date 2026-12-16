@@ -9,17 +9,16 @@ export function centeredOrigin(workWidth, workHeight, width, height) {
 }
 
 /**
- * The rectangle a rule will actually place relative to its monitor's physical top-left.
- * Maximized rules fill the work area, not the saved normal rectangle used when restoring.
+ * The rectangle shown in previews relative to its monitor's physical top-left.
+ * Ordinary windows use their placed geometry; maximized previews fill the whole display frame.
+ * Actual placement still uses the work area, so the displayed working dimensions stay separate.
  */
 export function monitorWindowRect(effective, monitor) {
   if (!effective || !monitor?.bounds || !monitor?.work) return null;
   const bounds = monitor.bounds;
   if (effective.maximized) {
-    const width = monitor.work.right - monitor.work.left;
-    const height = monitor.work.bottom - monitor.work.top;
-    if (![monitor.work.left, monitor.work.top, width, height].every(Number.isSafeInteger) || width <= 0 || height <= 0) return null;
-    return { left: monitor.work.left - bounds.left, top: monitor.work.top - bounds.top, width, height, maximized: true };
+    const full = previewMonitorRect(monitor);
+    return full ? { left: 0, top: 0, width: full.width, height: full.height, maximized: true } : null;
   }
   const values = [effective.left, effective.top, effective.width, effective.height];
   if (!values.every(Number.isSafeInteger) || effective.width <= 0 || effective.height <= 0) return null;
@@ -71,4 +70,59 @@ export function previewLabelOwners(windows, hiddenScreen = null) {
     owners.add(pool[0]);
   }
   return owners;
+}
+/**
+ * Presentation-only preview layout. Touching screens receive a fixed pixel gap at each abutment;
+ * the whole group is then fitted into the original canvas. Real monitor and window coordinates
+ * are never changed. Each returned rectangle is relative to the fitted group's top-left corner.
+ */
+export function layoutPreview(monitors, { width, height, gap = 0 } = {}) {
+  if (!Array.isArray(monitors) || !(width > 0) || !(height > 0) || !Number.isFinite(width) || !Number.isFinite(height) || !Number.isFinite(gap) || gap < 0) return null;
+  const rects = [];
+  monitors.forEach((monitor, index) => {
+    const rect = previewMonitorRect(monitor);
+    if (rect) rects.push({ index, left: rect.left, top: rect.top, right: rect.left + rect.width, bottom: rect.top + rect.height, width: rect.width, height: rect.height });
+  });
+  if (!rects.length) return null;
+  const spans = (list, start, end) => ({ min: Math.min(...list.map((r) => r[start])), max: Math.max(...list.map((r) => r[end])) });
+  const originalX = spans(rects, "left", "right");
+  const originalY = spans(rects, "top", "bottom");
+  const originalW = originalX.max - originalX.min;
+  const originalH = originalY.max - originalY.min;
+  const dx = new Array(rects.length).fill(0);
+  const dy = new Array(rects.length).fill(0);
+  if (gap > 0) {
+    // Contacts form directed acyclic graphs: left -> right and top -> bottom both increase coordinates.
+    const byLeft = rects.map((_, i) => i).sort((a, b) => rects[a].left - rects[b].left || a - b);
+    for (const i of byLeft) for (let j = 0; j < rects.length; j++) {
+      const a = rects[i], b = rects[j];
+      if (a.right === b.left && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0) dx[j] = Math.max(dx[j], dx[i] + gap);
+    }
+    const byTop = rects.map((_, i) => i).sort((a, b) => rects[a].top - rects[b].top || a - b);
+    for (const i of byTop) for (let j = 0; j < rects.length; j++) {
+      const a = rects[i], b = rects[j];
+      if (a.bottom === b.top && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0) dy[j] = Math.max(dy[j], dy[i] + gap);
+    }
+  }
+  const shifted = rects.map((r, i) => ({ ...r, dx: dx[i], dy: dy[i] }));
+  const laidOutX = { min: Math.min(...shifted.map((r) => r.left + r.dx)), max: Math.max(...shifted.map((r) => r.right + r.dx)) };
+  const laidOutY = { min: Math.min(...shifted.map((r) => r.top + r.dy)), max: Math.max(...shifted.map((r) => r.bottom + r.dy)) };
+  const extraX = Math.max(0, (laidOutX.max - laidOutX.min) - originalW);
+  const extraY = Math.max(0, (laidOutY.max - laidOutY.min) - originalH);
+  // The gaps stay in CSS pixels, so remove them before scaling the physical sizes.
+  const scale = Math.max(0.0001, Math.min((width - extraX) / originalW, (height - extraY) / originalH));
+  const usedW = originalW * scale + extraX;
+  const usedH = originalH * scale + extraY;
+  const rectangles = monitors.map(() => null);
+  for (const r of shifted) {
+    rectangles[r.index] = {
+      left: (r.left - originalX.min) * scale + r.dx,
+      top: (r.top - originalY.min) * scale + r.dy,
+      width: r.width * scale,
+      height: r.height * scale,
+      shiftX: r.dx,
+      shiftY: r.dy,
+    };
+  }
+  return { scale, width: usedW, height: usedH, rectangles };
 }

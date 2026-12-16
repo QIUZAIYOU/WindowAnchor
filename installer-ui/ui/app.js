@@ -69,13 +69,13 @@ function renderComplete() {
     $('.success-copy strong',finish).innerHTML='已安装 <span class="mono">v'+info.version+'</span>'; setText(finish,'.success-copy strong + span','程序文件已就位，可以开始记住每个窗口的位置了。');
   } else {
     setText(finish,'.inst-eyebrow','安装程序 · 已完成'); setText(finish,'.inst-title',info.mode === 'repair' ? '已经准备好了。' : '已经更新好了。');
-    setText(finish,'.inst-lede',info.mode === 'repair' ? 'WindowAnchor 已修复完成，你的规则、运行记录和日志都还在原来的位置。' : 'WindowAnchor 已更新完成。你的规则、运行记录和日志都还在原来的位置。');
+    setText(finish,'.inst-lede',info.mode === 'repair' ? 'WindowAnchor 已修复完成，你的规则、运行记录和日志都还保存在各自的数据文件夹里。' : 'WindowAnchor 已更新完成。你的规则、运行记录和日志都还保存在各自的数据文件夹里。');
     $('.success-copy strong',finish).innerHTML=(info.mode === 'repair' ? '已修复 ' : '已更新到 ')+'<span class="mono">v'+info.version+'</span>'; setText(finish,'.success-copy strong + span','程序文件已替换，原有规则与数据保持不变。');
   }
   $('.inst-options input',finish).checked=true; show('complete'); screens.complete.dataset.mode=info.mode;
 }
 async function boot() {
-  try { renderReady(await invoke('probe')); } catch (e) { renderReady({version:'1.2.1',target:'D:\\QIAN\\WindowAnchor',installedVersion:null,mode:'install',running:false}); showError('无法读取本机安装状态：'+e); }
+ try { renderReady(await invoke('probe')); } catch (e) { renderReady({version:'1.3.0',target:'D:\\QIAN\\WindowAnchor',installedVersion:null,mode:'install',running:false}); showError('无法读取本机安装状态：'+e); }
   $$('a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
   $('#ready-primary')?.addEventListener('click',()=>{});
 }
