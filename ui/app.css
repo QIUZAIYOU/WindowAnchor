@@ -229,6 +229,8 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .live-monitor { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 170px; color: #5A7167; font-size: 11px; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-monitor .icon { width: 13px; height: 13px; flex: none; }
 .live-geometry { display: flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+.live-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.live-save { flex: none; height: 28px; padding: 0 10px; border-radius: 7px; font-size: 11px; }
 .live-geo-title { margin-right: 1px; color: #60756B; font-size: 10px; line-height: 1.4; }
 .live-geo { display: inline-flex; align-items: baseline; gap: 3px; }
 .live-geo small { color: #657B70; font-family: var(--font-mono); font-size: 10px; line-height: 1; }
@@ -250,6 +252,7 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 @media (max-width: 1220px) {
   .live-status { grid-template-columns: minmax(0, 1fr); }
   .live-geometry { justify-content: flex-start; }
+  .live-actions { justify-content: space-between; }
 }
 
 /* Inspector form */

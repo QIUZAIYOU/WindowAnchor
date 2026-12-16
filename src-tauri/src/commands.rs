@@ -267,6 +267,31 @@ pub fn update_rule(exe: String, input: RuleInput, shared: State<'_, Arc<Shared>>
     })
 }
 
+fn input_from_program(program: &crate::model::OpenProgram) -> RuleInput {
+    RuleInput {
+        exe: program.exe.clone(), name: program.name.clone(), monitor: program.monitor.clone(), state: program.state,
+        x: program.window.x, y: program.window.y, w: program.window.w, h: program.window.h,
+    }
+}
+
+fn save_current_snapshot(config: &mut Config, exe: &str, program: &crate::model::OpenProgram, monitors: &[Monitor]) -> Result<(), String> {
+    let exe = exe_key(exe);
+    let index = config.rules.iter().position(|r| r.exe == exe).ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
+    let old = config.rules[index].clone();
+    let updated = build_rule(&input_from_program(program), Some(&old), monitors)?;
+    config.rules[index] = updated;
+    Ok(())
+}
+
+/// Snapshot the representative live window shown in the status strip as this rule's placement.
+/// This only writes configuration: it never moves, restores, hides or records activity for the target.
+#[tauri::command]
+pub fn save_rule_from_status(exe: String, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let program = platform::current_target_program(&exe).ok_or_else(|| "当前没有检测到可保存的目标主窗口，规则没有改动。".to_string())?;
+    let monitors = platform::enumerate_monitors();
+    mutate(shared.inner(), |config| save_current_snapshot(config, &exe, &program, &monitors))
+}
+
 /// One explicit placement of the saved rule. It does not rewrite the rule or enable the watcher's
 /// automatic path; the watcher thread reports unchanged windows without writing or logging activity.
 #[tauri::command]
@@ -477,6 +502,29 @@ mod tests {
         assert_eq!(edited.monitor.device_path, "A");
         let error = build_rule(&input(&a, 0, 0, 800, 600), None, &[b.clone()]).unwrap_err();
         assert!(error.starts_with("monitor:"));
+    }
+
+    #[test]
+    fn save_current_snapshot_updates_placement_and_preserves_rule_metadata() {
+        let a = monitor("A", 1920, 1080);
+        let mut b = monitor("B", 2560, 1440); b.primary = false;
+        let old = build_rule(&input(&a, 100, 80, 800, 600), None, &[a.clone()]).unwrap();
+        let untouched = build_rule(&RuleInput { exe: "C:\\Apps\\Other.EXE".into(), ..input(&a, 10, 20, 700, 500) }, None, &[a.clone()]).unwrap();
+        let mut config = Config { version: CONFIG_VERSION, rules: vec![old.clone(), untouched.clone()], settings: Settings::default() };
+        config.rules[0].enabled = false;
+        let snapshot = crate::model::OpenProgram { exe: old.exe.clone(), name: "ignored live name".into(), monitor: b.key(), layout: b.layout(), window: SavedWindow { x: 200, y: 120, w: 1000, h: 700 }, state: WindowState::Maximized, minimized: false };
+        save_current_snapshot(&mut config, &old.exe, &snapshot, &[a.clone(), b.clone()]).unwrap();
+        let saved = config.rules[0].clone();
+        assert_eq!(saved.window, snapshot.window);
+        assert_eq!(saved.state, WindowState::Maximized);
+        assert_eq!(saved.monitor.device_path, "B");
+        assert_eq!(saved.layout.width, 2560);
+        assert_eq!(saved.name, old.name);
+        assert!(!saved.enabled, "saving a placement does not re-enable a disabled rule");
+        assert_eq!(saved.recorded, old.recorded, "the original captured snapshot stays available");
+        assert_eq!(config.rules[1], untouched);
+        assert!(save_current_snapshot(&mut config, "c:\\apps\\missing.exe", &snapshot, &[a.clone(), b.clone()]).is_err());
+        assert_eq!(config.rules[0], saved);
     }
 
     #[test]

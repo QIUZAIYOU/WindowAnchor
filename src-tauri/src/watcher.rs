@@ -22,7 +22,7 @@ pub enum ApplyResult { Placed, Adapted, Degraded, Unchanged }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyReport { pub outcome: ApplyResult, pub message: String, pub restored: bool }
+pub struct ApplyReport { pub outcome: ApplyResult, pub message: String, pub restored: bool, pub reminimized: bool }
 
 pub fn spawn(shared: Arc<Shared>) {
     let (tx, rx) = mpsc::channel();
@@ -257,14 +257,25 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimize
     let was_minimized = restore_minimized && platform::is_minimized(hwnd);
     let written = if restore_minimized { platform::restore_and_apply_placement(hwnd, &placement) } else { platform::apply_placement(hwnd, &placement) };
     match written {
+        Ok(platform::ApplyOutcome::Unchanged) if was_minimized => {
+            if !platform::is_minimized(hwnd) { return Err("窗口的位置已经符合规则，但没有保持最小化".into()); }
+            crate::store::log_line(&format!("{} -> minimized restore placement already matches; left untouched and minimized", rule.exe));
+            Ok(Some(ApplyReport { outcome: ApplyResult::Unchanged, message: "窗口的还原位置已符合规则，保持最小化".into(), restored: false, reminimized: true }))
+        }
         Ok(platform::ApplyOutcome::Unchanged) => {
             if !platform::is_app_window(hwnd) { return Ok(None); }
             crate::store::log_line(&format!("{} -> already matches; left untouched", rule.exe));
-            Ok(Some(ApplyReport { outcome: ApplyResult::Unchanged, message: "窗口已经符合规则，无需移动".into(), restored: false }))
+            Ok(Some(ApplyReport { outcome: ApplyResult::Unchanged, message: "窗口已经符合规则，无需移动".into(), restored: false, reminimized: false }))
         }
         Ok(platform::ApplyOutcome::Changed) => {
             thread::sleep(Duration::from_millis(220));
-            if !platform::placement_matches(hwnd, &placement) {
+            if was_minimized {
+                // The window never left the minimized state. Verify the stored restore geometry and
+                // whether Windows will restore it ordinary or maximized instead of flashing it first.
+                if !platform::minimized_placement_matches(hwnd, &placement) {
+                    return Err("应用保存了窗口位置，但核对时窗口已不保持最小化或还原状态不符".into());
+                }
+            } else if !platform::placement_matches(hwnd, &placement) {
                 return Err("应用保留了自己的位置或大小，未再次干预".into());
             }
             let (result, outcome, how) = if placement.fallback_to_primary {
@@ -276,13 +287,26 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimize
             } else {
                 (ApplyResult::Placed, Outcome::Placed, "已放到目标显示器和原大小")
             };
-            let message = if was_minimized { format!("已从最小化还原，{how}：{}", placement.target.label) } else { format!("{how}：{}", placement.target.label) };
+            let message = if was_minimized {
+                let action = if placement.fallback_to_primary {
+                    "目标显示器未连接，已按主屏工作区保存还原位置，窗口保持最小化"
+                } else if placement.adapted {
+                    "显示器布局已变化，已换算并收进工作区，窗口保持最小化"
+                } else if placement.maximized {
+                    "已按最大化规则更新还原位置，窗口保持最小化"
+                } else {
+                    "已按规则更新还原位置和大小，窗口保持最小化"
+                };
+                format!("{action}：{}", placement.target.label)
+            } else {
+                format!("{how}：{}", placement.target.label)
+            };
             crate::store::log_line(&format!("{} -> {} [{}x{} @ {},{}]", rule.exe, message, placement.normal.width(), placement.normal.height(), placement.normal.left, placement.normal.top));
             let event = ActivityEvent::new(now_ms(), &rule.exe, &rule.name, outcome, Some(placement.target.label.clone()), Some(placement.normal.width()), Some(placement.normal.height()), message.clone());
             shared.record_event(event);
-            Ok(Some(ApplyReport { outcome: result, message, restored: was_minimized }))
+            Ok(Some(ApplyReport { outcome: result, message, restored: false, reminimized: was_minimized }))
         }
-        Err(reason) => Err(format!("未能还原：{reason}")),
+        Err(reason) => Err(format!("未能应用：{reason}")),
     }
 }
 
@@ -418,13 +442,12 @@ mod tests {
         let shared = Shared::new(crate::model::Config::default(), None, vec![]);
         let first = apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap();
         assert_eq!(first.outcome, ApplyResult::Placed);
+        assert!(!first.restored && !first.reminimized);
         assert!(platform::placement_matches(window.0, &compute_placement(&rule, &monitors).unwrap()));
         assert_eq!(shared.activity.lock().unwrap().len(), 1);
-        // Clicking again when it already matches reports success without a write or another event.
         let again = apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap();
         assert_eq!(again.outcome, ApplyResult::Unchanged);
         assert_eq!(shared.activity.lock().unwrap().len(), 1);
-        // Explicitly switching an existing window to maximized is one placement, not a restart.
         rule.state = WindowState::Maximized;
         let maximized = apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap();
         assert_eq!(maximized.outcome, ApplyResult::Placed);
@@ -432,43 +455,57 @@ mod tests {
         assert_eq!(shared.activity.lock().unwrap().len(), 2);
         assert_eq!(apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap().outcome, ApplyResult::Unchanged);
         assert_eq!(shared.activity.lock().unwrap().len(), 2);
-        // An explicit normal rule restores that same window; a minimized one is never restored.
         rule.state = WindowState::Normal;
         assert_eq!(apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap().outcome, ApplyResult::Placed);
         assert!(!platform::is_zoomed(window.0));
         assert_eq!(shared.activity.lock().unwrap().len(), 3);
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_MINIMIZE); }
         assert!(platform::is_minimized(window.0));
-        assert!(apply_window_once(window.0, &rule, &shared, false).unwrap().is_none());
+        assert!(apply_window_once(window.0, &rule, &shared, false).unwrap().is_none(), "automatic capture never restores a minimized window");
         assert!(platform::is_minimized(window.0));
         assert_eq!(shared.activity.lock().unwrap().len(), 3);
-        // Explicit Apply cancels minimization directly into the normal rule and records the real change once.
-        let restored = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
-        assert_eq!(restored.outcome, ApplyResult::Placed);
-        assert!(restored.restored);
-        assert!(!platform::is_minimized(window.0));
-        assert!(platform::placement_matches(window.0, &compute_placement(&rule, &monitors).unwrap()));
+
+        // Explicit apply while already at the target stays minimized and writes no event.
+        let already_min = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(already_min.outcome, ApplyResult::Unchanged);
+        assert!(!already_min.restored && already_min.reminimized);
+        assert!(platform::is_minimized(window.0), "an already matching minimized window is left minimized");
+        assert_eq!(shared.activity.lock().unwrap().len(), 3);
+
+        // A minimized window with an outdated position gets its stored restore geometry updated in place.
+        rule.window.x += 40; rule.window.y += 20;
+        let moved_placement = compute_placement(&rule, &monitors).unwrap();
+        let moved = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(moved.outcome, ApplyResult::Placed);
+        assert!(!moved.restored && moved.reminimized);
+        assert!(platform::is_minimized(window.0), "manual apply never unveils an intermediate window");
         assert_eq!(shared.activity.lock().unwrap().len(), 4);
-        let already = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
-        assert_eq!(already.outcome, ApplyResult::Unchanged);
-        assert!(!already.restored);
-        assert_eq!(shared.activity.lock().unwrap().len(), 4);
-        // A window minimized while maximized comes straight back maximized when that is the rule.
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE); }
+        assert!(!platform::is_minimized(window.0) && !platform::is_zoomed(window.0));
+        assert!(platform::placement_matches(window.0, &moved_placement), "manual restore reveals the applied visible frame");
+
+        // While minimized, a maximized rule records restore-to-maximized without leaving the taskbar.
         rule.state = WindowState::Maximized;
-        assert_eq!(apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap().outcome, ApplyResult::Placed);
-        assert!(platform::is_zoomed(window.0));
-        assert_eq!(shared.activity.lock().unwrap().len(), 5);
+        let max_placement = compute_placement(&rule, &monitors).unwrap();
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_MINIMIZE); }
+        let max_applied = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(max_applied.outcome, ApplyResult::Placed);
+        assert!(!max_applied.restored && max_applied.reminimized);
         assert!(platform::is_minimized(window.0));
-        let maximized = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
-        assert_eq!(maximized.outcome, ApplyResult::Placed);
-        assert!(maximized.restored);
-        assert!(!platform::is_minimized(window.0));
-        assert!(platform::is_zoomed(window.0));
-        assert!(platform::placement_matches(window.0, &compute_placement(&rule, &monitors).unwrap()));
-        assert_eq!(shared.activity.lock().unwrap().len(), 6);
-        assert_eq!(apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap().outcome, ApplyResult::Unchanged);
-        assert_eq!(shared.activity.lock().unwrap().len(), 6);
+        assert_eq!(shared.activity.lock().unwrap().len(), 5);
+        let gone = platform::target_status_from_window_for_test(window.0).unwrap();
+        assert!(gone.restore_maximized);
+        assert_eq!((gone.x, gone.y, gone.w, gone.h), (rule.window.x, rule.window.y, rule.window.w, rule.window.h));
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_RESTORE); }
+        assert!(platform::is_zoomed(window.0), "restoring the window reveals the maximized state that the rule requested");
+        assert!(platform::placement_matches(window.0, &max_placement));
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_MINIMIZE); }
+        let already_max = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(already_max.outcome, ApplyResult::Unchanged);
+        assert!(!already_max.restored && already_max.reminimized);
+        assert!(platform::is_minimized(window.0));
+        assert!(platform::target_status_from_window_for_test(window.0).unwrap().restore_maximized);
+        assert_eq!(shared.activity.lock().unwrap().len(), 5);
     }
 
     #[test]
