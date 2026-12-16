@@ -25,3 +25,17 @@ export function monitorWindowRect(effective, monitor) {
   if (!values.every(Number.isSafeInteger) || effective.width <= 0 || effective.height <= 0) return null;
   return { left: effective.left - bounds.left, top: effective.top - bounds.top, width: effective.width, height: effective.height, maximized: false };
 }
+
+/**
+ * Choose which lines fit in a scaled topology tile. Only the label changes with these tiers;
+ * the tile keeps the exact rectangle supplied by monitorWindowRect.
+ */
+export function topologyLabelLayout(width, height, { active = false, maximized = false } = {}) {
+  const none = { density: "mark", header: false, state: false, size: false, position: false, tag: false };
+  if (![width, height].every(Number.isFinite) || width <= 0 || height <= 0) return none;
+  if (width < 36 || height < 24) return none;
+  // Widths cover the longest numeric line plus padding and monogram at the current font sizes.
+  if (width < (maximized ? 144 : 120) || height < (maximized ? 84 : 64)) return { density: "compact", header: true, state: false, size: false, position: false, tag: false };
+  const detailed = active && width >= 144 && height >= 98;
+  return { density: detailed ? "full" : "summary", header: true, state: maximized, size: true, position: detailed && !maximized, tag: detailed };
+}

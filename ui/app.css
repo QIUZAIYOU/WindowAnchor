@@ -322,13 +322,16 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .disp-role { height: 20px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: 4px; background: rgba(255,255,255,.075); color: #BFD3C9; font-size: 11px; font-weight: 500; }
 .disp-role.is-main { color: #D5EF91; background: rgba(210,243,107,.105); }
 .disp-res { color: #8DA99C; font-family: var(--font-mono); font-size: 11px; letter-spacing: .005em; }
-.topology-world .win { border-radius: 7px; padding: 10px 12px; gap: 3px; }
+.topology-world .win { border-radius: 7px; padding: 10px 12px; gap: 3px; align-items: stretch; }
 .topology-world .win.is-active { padding: 10px 12px; }
 .topology-world .win-top { gap: 6px; }
 .topology-world .win-monogram { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
 .topology-world .win-name { font-size: 13px; line-height: 1.2; }
-.topology-world .win-size { margin-top: 1px; font-size: 12px; line-height: 1.25; }
-.topology-world .win-tag { position: absolute; left: 12px; bottom: 10px; font-size: 11px; line-height: 1; font-weight: 600; letter-spacing: .005em; }
+.topology-world .win-state, .topology-world .win-size, .topology-world .win-pos, .topology-world .win-tag { display: block; flex: none; min-width: 0; max-width: 100%; margin-top: 0; overflow: hidden; white-space: nowrap; }
+.topology-world .win-state { font-family: var(--font-sans); font-size: 12px; line-height: 1.25; font-weight: 600; }
+.topology-world .win-size { font-size: 12px; line-height: 1.25; }
+.topology-world .win-pos { font-family: var(--font-mono); font-size: 11px; line-height: 1.25; }
+.topology-world .win-tag { position: static; align-self: flex-start; margin-top: auto; font-size: 11px; line-height: 1.25; font-weight: 600; letter-spacing: .005em; }
 .topology-foot { position: absolute; z-index: 5; left: 24px; right: 24px; bottom: 16px; display: flex; align-items: center; justify-content: space-between; color: #90ACA0; font-size: 11px; line-height: 1.4; }
 .topo-live { display: inline-flex; align-items: center; gap: 7px; color: #B7CFC4; }
 .topo-live .live-dot { width: 5px; height: 5px; background: var(--lime); box-shadow: 0 0 0 3px rgba(210,243,107,.10); }

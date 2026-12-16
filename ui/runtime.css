@@ -43,10 +43,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .layout-map .monitor, .topology-world .disp-shape { overflow: visible; }
 .layout-map .monitor > .win { box-sizing: border-box; }
 .layout-map .win.is-ghost { color: #D3E3DB; background: rgba(224,236,229,.08); }
-.topology-world .win .win-tag { max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.topology-world .win.is-ghost { border-radius: 7px; padding: 10px 12px; gap: 3px; }
+.topology-world .win .win-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topology-world .win.is-ghost { border-radius: 7px; padding: 10px 12px; gap: 3px; background: #213730; }
+.topology-world .win.is-blue { background: #203936; }
+.topology-world .win.is-warm { background: #253429; }
 .topology-world .win.is-compact { padding: 3px 4px; gap: 0; }
-.topology-world .win.is-compact .win-size, .topology-world .win.is-compact .win-tag { display: none; }
+.topology-world .win.is-compact .win-state, .topology-world .win.is-compact .win-size, .topology-world .win.is-compact .win-pos, .topology-world .win.is-compact .win-tag { display: none; }
 .topology-world .win.is-compact .win-monogram { width: 16px; height: 16px; border-radius: 4px; font-size: 10px; }
 .topology-world .win.is-compact .win-name { font-size: 11px; line-height: 1.1; }
 .topology-world .win.is-tiny { padding: 0; }

@@ -1,4 +1,4 @@
-import { centeredOrigin, monitorWindowRect } from "./geometry.js";
+import { centeredOrigin, monitorWindowRect, topologyLabelLayout } from "./geometry.js";
 
 const tauri = window.__TAURI__;
 const invoke = tauri.core.invoke;
@@ -228,8 +228,8 @@ function displaysPageHTML() {
       const assigned = enabled.filter((r) => r.connected && r.effective && r.effective.targetDevicePath === m.device_path);
       for (const r of assigned) {
         const rect = monitorWindowRect(r.effective, m); if (!rect) continue; const wl = rect.left * sc; const wt = rect.top * sc; const ww2 = rect.width * sc; const wh2 = rect.height * sc; const active = latestSuccess && latestSuccess.exe === r.exe && latestSuccess.atMs <= Date.now();
-        const fit = ww2 < 132 || wh2 < 68 ? (ww2 < 36 || wh2 < 24 ? " is-compact is-tiny" : " is-compact") : ""; const cls = active ? "is-active" : palette[colors++ % palette.length]; const t = tileInfo(r.name, r.exe); const size = rect.maximized ? `最大化 · ${rect.width} × ${rect.height}（工作区）` : `${rect.width} × ${rect.height}`;
-        topology += `<div class="win ${cls}${rect.maximized ? " is-maximized" : ""}${fit}" style="left:${wl}px;top:${wt}px;width:${ww2}px;height:${wh2}px"><span class="win-top"><span class="win-monogram">${esc(t.mark.slice(0, 1))}</span><span class="win-name">${esc(prettyName(r.name, r.exe))}</span></span><span class="win-size">${size}${active && !rect.maximized ? ` · X ${r.effective.localX} · Y ${r.effective.localY}` : ""}</span>${active ? `<span class="win-tag">最近归位 · ${fmtHM(latestSuccess.atMs)}</span>` : ""}</div>`;
+        const shape = topologyLabelLayout(ww2, wh2, { active: !!active, maximized: rect.maximized }); const fit = shape.density === "mark" ? " is-compact is-tiny" : shape.density === "compact" ? " is-compact" : ""; const cls = active ? "is-active" : palette[colors++ % palette.length]; const t = tileInfo(r.name, r.exe); const name = prettyName(r.name, r.exe); const size = `${rect.width} × ${rect.height}`; const position = active && !rect.maximized ? `X ${r.effective.localX} · Y ${r.effective.localY}` : ""; const tag = active ? `最近归位 · ${fmtHM(latestSuccess.atMs)}` : ""; const description = [name, rect.maximized ? "最大化 · 工作区" : "", size, !rect.maximized ? position : "", tag].filter(Boolean).join(" · ");
+        topology += `<div class="win ${cls}${rect.maximized ? " is-maximized" : ""}${fit}" data-label-layout="${shape.density}" title="${esc(description)}" aria-label="${esc(description)}" style="left:${wl}px;top:${wt}px;width:${ww2}px;height:${wh2}px">${shape.header ? `<span class="win-top"><span class="win-monogram">${esc(t.mark.slice(0, 1))}</span><span class="win-name">${esc(name)}</span></span>` : ""}${shape.state ? `<span class="win-state">最大化 · 工作区</span>` : ""}${shape.size ? `<span class="win-size">${size}</span>` : ""}${shape.position ? `<span class="win-pos">${position}</span>` : ""}${shape.tag ? `<span class="win-tag">${tag}</span>` : ""}</div>`;
       }
       topology += `</div>`;
     }
