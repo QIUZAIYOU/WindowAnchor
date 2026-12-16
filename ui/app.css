@@ -281,6 +281,10 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .field-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 7px; color: #596C63; font-size: 11px; line-height: 1.4; }
 .reset-link { border: 0; min-height: 24px; margin: -4px -3px; padding: 0 3px; display: inline-flex; align-items: center; background: none; color: #256756; font-family: var(--font-sans); font-size: 11px; font-weight: 600; text-underline-offset: 2px; text-decoration: underline; text-decoration-color: #9EBBB0; white-space: nowrap; }
 .reset-link:hover { color: #164C3F; text-decoration-color: #164C3F; }
+.reset-link:disabled { color: #82958C; cursor: not-allowed; text-decoration: none; }
+.field-actions { display: inline-flex; flex: none; align-items: center; gap: 14px; }
+.field-action { font-variant-numeric: tabular-nums; }
+.capture-field-meta { margin-top: 8px; align-items: flex-start; }
 .policy { margin-top: 11px; display: flex; align-items: flex-start; gap: 7px; padding: 8px 10px; border: 1px solid #E2EBE4; border-radius: 8px; background: #F3F7F3; color: #586D64; font-size: 11px; line-height: 1.55; }
 .policy > .icon { width: 14px; height: 14px; margin-top: 1px; color: #21826C; }
 .policy strong { color: #344B43; font-weight: 600; }
