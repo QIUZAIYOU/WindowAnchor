@@ -80,10 +80,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .rail-status .rail-pause:disabled { opacity: .5; }
 .settings-page { overflow-y: auto; }
 .settings-layout { flex: 1 0 auto; min-height: 560px; }
-.settings-left .autostart-card, .settings-left .runtime-card { flex: none; }
-.runtime-card { min-height: 252px; }
-.data-card { flex: none; min-height: 0; padding-bottom: 13px; }
-.about-card { margin-top: auto; }
+.settings-left .autostart-card { flex: none; }
+.runtime-card { flex: 1 0 auto; }
+.data-card { flex: 1 0 auto; min-height: 0; padding-bottom: 13px; }
 .about-facts { grid-template-columns: 1.05fr 1.2fr 1fr; }
 .update-region { margin-top: 11px; padding-top: 10px; border-top: 1px solid #E8EEE9; }
 .update-line { display: flex; align-items: center; gap: 9px; min-height: 28px; }
@@ -108,6 +107,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .progress-line { display: flex; justify-content: space-between; color: #586E64; font-size: 11px; margin-top: 5px; }
 .about-foot { margin-top: 10px; }
 .about-foot .foot-caption { min-width: 0; }
+.about-link { flex: none; white-space: nowrap; }
 .privacy-note.local { margin-top: 10px; }
 .toast-host { position: fixed; z-index: 300; right: 24px; top: 78px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 .toast { max-width: 360px; padding: 10px 13px; display: flex; align-items: flex-start; gap: 8px; border-radius: 10px; background: #173D33; color: #F5FAF7; box-shadow: var(--shadow-md); font-size: 12px; line-height: 1.55; animation: toast-in 180ms var(--ease); }
