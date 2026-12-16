@@ -49,11 +49,11 @@
 
 设置页可以手动“检查更新”，默认也允许自动检查。自动检查最多约每 24 小时一次，只在后台查询新版本，不会自动下载或安装。发现更新后先征求确认，下载与安装需要你再次点击；安装时由 Tauri Updater 校验发布签名，然后交给 NSIS 更新并重新打开 WindowAnchor。更新不会改动规则与活动。
 
-这是唯一会联网的功能：平时规则、活动、日志都只在本机；检查和下载会连接 `github.com` / `objects.githubusercontent.com`，不会上传规则、窗口信息或日志。更新源地址是：
+这是唯一会联网的功能：平时规则、活动、日志都只在本机；检查和下载会连接 `api.github.com`，下载时还可能经 `github.com` 或 `objects.githubusercontent.com` 跳转。不会上传规则、窗口信息或日志。
 
-`https://github.com/QIUZAIYOU/WindowAnchor/releases/latest/download/latest.json`
+仓库目前是私有的。有 `WINDOWANCHOR_UPDATE_TOKEN` 时，程序用 GitHub Releases API 找到最新版和 `latest.json`，再下载清单指向的 Windows 安装包。没有这个变量时，程序请求公开清单 `https://github.com/QIUZAIYOU/WindowAnchor/releases/latest/download/latest.json`；私有仓库对未认证请求返回 404，所以这种模式只有仓库公开后才能零配置工作。
 
-仓库目前是私有的。未认证的更新请求会得到 404，安装版需要进程环境里有对 WindowAnchor 有只读权限的 GitHub 令牌才会成功，例如由启动它的脚本设置 `WINDOWANCHOR_UPDATE_TOKEN`。令牌只用于运行时给更新请求加 `Authorization` 头，不写入配置、不发给渲染进程，也不进日志。没有这个环境变量时，公开仓库的 Releases 才可零配置更新。
+令牌只用于运行时给更新请求加 `Authorization` 头，不写入配置、不发给渲染进程，也不进日志。在不泄露令牌的其他进程里看不到它的值。
 
 更新清单 `latest.json` 里的 Windows x86_64 包及其 `.sig` 由发版脚本生成。安装包没有 Authenticode 代码签名证书，Windows 可能显示未知发布者或 SmartScreen 提示；这是发布者信誉问题，与更新包的 minisign 校验是两件事。
 
