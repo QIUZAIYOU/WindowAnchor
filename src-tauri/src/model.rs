@@ -142,6 +142,23 @@ impl Rect {
     pub fn height(self) -> i32 { self.bottom - self.top }
 }
 
+/// State of the currently open target window, independent of its saved rule.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetWindowState { Normal, Maximized, Minimized }
+
+/// Read-only live snapshot for the rule inspector. Geometry is relative to the current display's
+/// work area; for a minimized window it describes the rectangle Windows will restore to.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetStatus {
+    pub state: TargetWindowState,
+    pub monitor: String,
+    pub x: i32, pub y: i32, pub w: i32, pub h: i32,
+    pub restore_maximized: bool,
+    pub windows: u32,
+}
+
 /// A live display. All rectangles are absolute physical pixels.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Monitor {

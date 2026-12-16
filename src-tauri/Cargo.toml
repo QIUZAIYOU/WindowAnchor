@@ -1,6 +1,6 @@
 [package]
 name = "window_anchor"
-version = "1.0.4"
+version = "1.0.5"
 edition = "2021"
 description = "把常用的窗口放回熟悉的位置"
 authors = ["QIUZAIYOU"]

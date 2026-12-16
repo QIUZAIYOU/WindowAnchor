@@ -1,4 +1,4 @@
-use crate::model::{exe_display_name, exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule, SavedWindow, WindowState};
+use crate::model::{exe_display_name, exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule, SavedWindow, TargetStatus, TargetWindowState, WindowState};
 use std::collections::HashMap;
 use std::ffi::{c_void, OsString};
 use std::mem::{size_of, zeroed};
@@ -662,6 +662,62 @@ pub fn list_open_programs() -> Vec<OpenProgram> {
     programs
 }
 
+/// Resolve the monitor and effective geometry of one window without writing anything. A maximized
+/// window occupies its monitor's work area; a minimized one reports the normal rectangle Windows
+/// will restore to, plus whether that restore would be maximized.
+fn target_status_from_window(value: isize) -> Option<TargetStatus> {
+    let h = hwnd_of(value);
+    let mut wp: WINDOWPLACEMENT = unsafe { zeroed() };
+    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+    if unsafe { GetWindowPlacement(h, &mut wp) } == 0 { return None; }
+    let iconic = unsafe { IsIconic(h) } != 0;
+    let zoomed = !iconic && unsafe { IsZoomed(h) } != 0;
+    let state = if iconic { TargetWindowState::Minimized } else if zoomed { TargetWindowState::Maximized } else { TargetWindowState::Normal };
+    let gdi = unsafe {
+        let hmon = if iconic { MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST) } else { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+        let mut mi: MONITORINFOEXW = zeroed();
+        mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmon, &mut mi.monitorInfo as *mut MONITORINFO) == 0 { return None; }
+        wide_string(&mi.szDevice)
+    };
+    let m = enumerate_live().into_iter().find(|m| m.gdi_name.eq_ignore_ascii_case(&gdi))?;
+    let (x, y, w, h, restore_maximized) = match state {
+        TargetWindowState::Minimized => {
+            let raw = rect_from(wp.rcNormalPosition);
+            (raw.left - m.info.work.left, raw.top - m.info.work.top, raw.width(), raw.height(), wp.flags & WPF_RESTORETOMAXIMIZED != 0)
+        }
+        TargetWindowState::Maximized => (0, 0, m.info.work.width(), m.info.work.height(), false),
+        TargetWindowState::Normal => {
+            let raw = window_rect(value)?;
+            (raw.left - m.info.work.left, raw.top - m.info.work.top, raw.width(), raw.height(), false)
+        }
+    };
+    Some(TargetStatus { state, monitor: m.info.label, x, y, w, h, restore_maximized, windows: 0 })
+}
+
+/// Read-only snapshot of the same representative main window that an explicit Apply would choose:
+/// a visible foreground target first, then the topmost visible target, then the topmost minimized one.
+pub fn target_status(exe: &str) -> Option<TargetStatus> {
+    let wanted = exe_key(exe);
+    let foreground = foreground_window();
+    let mut visible = None; let mut foreground_visible = None; let mut minimized = None; let mut windows = 0u32;
+    for id in open_app_windows() {
+        let Some(path) = exe_path_of_pid(id.pid) else { continue };
+        if exe_key(&path) != wanted { continue; }
+        windows += 1;
+        if is_minimized(id.hwnd) {
+            if minimized.is_none() { minimized = Some(id); }
+        } else if is_app_window(id.hwnd) {
+            if visible.is_none() { visible = Some(id); }
+            if id.hwnd == foreground { foreground_visible = Some(id); }
+        }
+    }
+    let chosen = foreground_visible.or(visible).or(minimized)?;
+    let mut status = target_status_from_window(chosen.hwnd)?;
+    status.windows = windows;
+    Some(status)
+}
+
 fn monitor_matches(hwnd: HWND, target: &Monitor) -> bool {
     let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     if hmon.is_null() {
@@ -686,13 +742,36 @@ fn rect_covers(r: Rect, area: Rect) -> bool {
 /// without any show/move call. A maximized target is a single SetWindowPlacement, never a move
 /// followed by a maximize.
 pub fn apply_placement(hwnd: isize, placement: &crate::model::Placement) -> Result<ApplyOutcome, String> {
+    apply_placement_with(hwnd, placement, false)
+}
+
+/// Explicit manual apply may cancel minimization. One SetWindowPlacement restores directly to the
+/// requested normal/maximized state at the target rectangle; it never restores to the old geometry first.
+pub fn restore_and_apply_placement(hwnd: isize, placement: &crate::model::Placement) -> Result<ApplyOutcome, String> {
+    apply_placement_with(hwnd, placement, true)
+}
+
+fn apply_placement_with(hwnd: isize, placement: &crate::model::Placement, allow_restore: bool) -> Result<ApplyOutcome, String> {
     let h = hwnd_of(hwnd);
     unsafe {
         if IsWindow(h) == 0 { return Err("窗口已经不在了".into()); }
-        if IsIconic(h) != 0 || IsWindowVisible(h) == 0 || is_cloaked(h) { return Ok(ApplyOutcome::Unchanged); }
-        if placement_matches(hwnd, placement) { return Ok(ApplyOutcome::Unchanged); }
         let n = placement.normal;
         let target = RECT { left: n.left, top: n.top, right: n.right, bottom: n.bottom };
+        if IsIconic(h) != 0 {
+            if !allow_restore { return Ok(ApplyOutcome::Unchanged); }
+            let mut wp: WINDOWPLACEMENT = zeroed();
+            wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+            if GetWindowPlacement(h, &mut wp) == 0 { return Err("读不到窗口状态，无法还原".into()); }
+            wp.rcNormalPosition = target;
+            wp.showCmd = if placement.maximized { SW_SHOWMAXIMIZED as u32 } else { SW_SHOWNORMAL as u32 };
+            wp.flags &= !WPF_RESTORETOMAXIMIZED;
+            if SetWindowPlacement(h, &wp) == 0 {
+                return Err(format!("系统没有允许还原或调整窗口：{}", std::io::Error::last_os_error()));
+            }
+            return Ok(ApplyOutcome::Changed);
+        }
+        if IsWindowVisible(h) == 0 || is_cloaked(h) { return Ok(ApplyOutcome::Unchanged); }
+        if placement_matches(hwnd, placement) { return Ok(ApplyOutcome::Unchanged); }
         if placement.maximized || IsZoomed(h) != 0 {
             let mut wp: WINDOWPLACEMENT = zeroed();
             wp.length = size_of::<WINDOWPLACEMENT>() as u32;
@@ -865,6 +944,55 @@ mod tests {
         assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Unchanged);
         assert!(is_minimized(window.0), "minimized window must stay minimized");
         unsafe { ShowWindow(hwnd_of(window.0), SW_RESTORE) };
+    }
+
+    #[test]
+    fn explicit_restore_applies_normal_or_maximized_and_snapshot_is_read_only() {
+        enable_per_monitor_dpi_awareness();
+        let monitors = enumerate_monitors();
+        let m = monitors.iter().find(|m| m.primary).or_else(|| monitors.first()).expect("test display").clone();
+        let window = create_test_window();
+        let mut rule = sample_rule(&m);
+        let normal = compute_placement(&rule, &monitors).unwrap();
+        unsafe { ShowWindow(hwnd_of(window.0), SW_MINIMIZE) };
+        assert!(is_minimized(window.0));
+        let status = target_status_from_window(window.0).unwrap();
+        assert_eq!(status.state, TargetWindowState::Minimized);
+        assert!(!status.restore_maximized);
+        assert!(is_minimized(window.0), "reading status must not restore the window");
+        assert_eq!(restore_and_apply_placement(window.0, &normal).unwrap(), ApplyOutcome::Changed);
+        assert!(!is_minimized(window.0) && !is_zoomed(window.0));
+        assert!(placement_matches(window.0, &normal));
+        let raw = window_rect(window.0).unwrap();
+        let live = target_status_from_window(window.0).unwrap();
+        assert_eq!(live.state, TargetWindowState::Normal);
+        assert_eq!(live.monitor, m.label);
+        assert_eq!((live.x, live.y, live.w, live.h), (raw.left - m.work.left, raw.top - m.work.top, raw.width(), raw.height()));
+        assert_eq!(restore_and_apply_placement(window.0, &normal).unwrap(), ApplyOutcome::Unchanged, "a visible matching window stays untouched");
+
+        rule.state = WindowState::Maximized;
+        let maximized = compute_placement(&rule, &monitors).unwrap();
+        assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Changed);
+        assert!(is_zoomed(window.0));
+        let live = target_status_from_window(window.0).unwrap();
+        assert_eq!(live.state, TargetWindowState::Maximized);
+        assert_eq!((live.x, live.y, live.w, live.h), (0, 0, m.work.width(), m.work.height()));
+        unsafe { ShowWindow(hwnd_of(window.0), SW_MINIMIZE) };
+        let gone = target_status_from_window(window.0).unwrap();
+        assert_eq!(gone.state, TargetWindowState::Minimized);
+        assert!(gone.restore_maximized, "Windows remembers that this minimized window restores to maximized");
+        assert_eq!((gone.x, gone.y), (rule.window.x, rule.window.y));
+        assert!(is_minimized(window.0), "snapshot still never writes");
+        assert_eq!(restore_and_apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Changed);
+        assert!(!is_minimized(window.0) && is_zoomed(window.0));
+        assert!(placement_matches(window.0, &maximized));
+        unsafe { ShowWindow(hwnd_of(window.0), SW_MINIMIZE) };
+        assert!(target_status_from_window(window.0).unwrap().restore_maximized);
+        // A normal rule must win over the previous maximized state all the way from minimized.
+        assert_eq!(restore_and_apply_placement(window.0, &normal).unwrap(), ApplyOutcome::Changed);
+        assert!(!is_minimized(window.0) && !is_zoomed(window.0));
+        assert!(placement_matches(window.0, &normal));
+        assert_eq!(target_status_from_window(window.0).unwrap().state, TargetWindowState::Normal);
     }
 
     #[test]

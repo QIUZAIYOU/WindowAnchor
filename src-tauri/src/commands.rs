@@ -275,6 +275,12 @@ pub async fn apply_rule_now(exe: String) -> Result<crate::watcher::ApplyReport, 
         .await.map_err(|_| "窗口应用任务意外中断，请重试。".to_string())?
 }
 
+/// Read-only status for the rule inspector; never restores, moves, saves or records anything.
+#[tauri::command]
+pub fn get_target_status(exe: String) -> Option<crate::model::TargetStatus> {
+    crate::platform::target_status(&exe)
+}
+
 #[tauri::command]
 pub fn set_rule_enabled(exe: String, enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     mutate(shared.inner(), |config| {

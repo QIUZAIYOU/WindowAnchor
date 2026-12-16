@@ -22,7 +22,7 @@ pub enum ApplyResult { Placed, Adapted, Degraded, Unchanged }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ApplyReport { pub outcome: ApplyResult, pub message: String }
+pub struct ApplyReport { pub outcome: ApplyResult, pub message: String, pub restored: bool }
 
 pub fn spawn(shared: Arc<Shared>) {
     let (tx, rx) = mpsc::channel();
@@ -170,37 +170,36 @@ fn fulfill_manual(exe: &str, tracker: Option<&mut Tracker>, shared: &Shared) -> 
         .ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
     let target = select_manual_target(exe)?;
     if let Some(tracker) = tracker { tracker.claim_manual(target, exe.to_string()); }
-    if !platform::same_window_alive(&target) || !platform::is_app_window(target.hwnd) {
-        return Err("目标窗口在应用前已经关闭、隐藏或最小化，没有进行调整。".into());
+    if !platform::same_window_alive(&target) {
+        return Err("目标窗口在应用前已经关闭或隐藏，没有进行调整。".into());
     }
-    match apply_window_once(target.hwnd, &rule, shared) {
+    match apply_window_once(target.hwnd, &rule, shared, true) {
         Err(message) => { record_failure(&rule, &message, shared); Err(message) }
         Ok(Some(report)) => Ok(report),
-        Ok(None) => Err("目标窗口在应用前已经关闭、隐藏或最小化，没有进行调整。".into()),
+        Ok(None) => Err("目标窗口在应用前已经关闭或隐藏，没有进行调整。".into()),
     }
 }
 
-/// One explicitly selected visible main window. Prefer the foreground window of that program;
-/// `open_app_windows` is otherwise already in Z order. Minimized windows are never restored here.
+/// Explicit Apply prefers a visible target (foreground first). If only minimized main windows exist,
+/// it takes the first one in Z order; showing status or automatic capture never does this.
 struct ManualCandidate { id: WindowInstance, exe: String, minimized: bool, eligible: bool }
 
 fn choose_manual_target(exe: &str, foreground: isize, candidates: Vec<ManualCandidate>) -> Result<WindowInstance, String> {
     let mut first_visible = None;
-    let mut minimized = false;
+    let mut first_minimized = None;
     for candidate in candidates {
         if candidate.exe != exe { continue; }
-        if candidate.minimized { minimized = true; continue; }
+        if candidate.minimized {
+            if first_minimized.is_none() { first_minimized = Some(candidate.id); }
+            continue;
+        }
         if !candidate.eligible { continue; }
         if candidate.id.hwnd == foreground { return Ok(candidate.id); }
         if first_visible.is_none() { first_visible = Some(candidate.id); }
     }
-    if let Some(id) = first_visible { return Ok(id); }
+    if let Some(id) = first_visible.or(first_minimized) { return Ok(id); }
     let name = exe.rsplit('\\').next().unwrap_or(exe);
-    if minimized {
-        Err(format!("{name} 的窗口目前已最小化。请先还原窗口，再点“立即应用”。"))
-    } else {
-        Err(format!("没有找到 {name} 已打开的主窗口。请先启动程序，再点“立即应用”。"))
-    }
+    Err(format!("没有找到 {name} 已打开的主窗口。请先启动程序，再点“立即应用”。"))
 }
 
 fn select_manual_target(exe: &str) -> Result<WindowInstance, String> {
@@ -240,13 +239,14 @@ fn position_candidate(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Optio
     }
 
     // If the user minimized or closed it while startup settled, do not bring it back.
-    apply_window_once(hwnd, rule, shared)
+    apply_window_once(hwnd, rule, shared, false)
 }
 
 /// Apply a saved rule to one existing window at most once. The same state-aware decision serves
 /// automatic starts and explicit requests; verification never writes and nothing is retried.
-fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Option<ApplyReport>, String> {
-    if !platform::is_app_window(hwnd) {
+fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimized: bool) -> Result<Option<ApplyReport>, String> {
+    let available = platform::is_app_window(hwnd) || (restore_minimized && platform::is_minimized(hwnd));
+    if !available {
         crate::store::log_line(&format!("{} -> abandoned before placement: window is no longer available", rule.exe));
         return Ok(None);
     }
@@ -254,11 +254,13 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Option
     let Some(placement) = compute_placement(rule, &monitors) else {
         return Err("当前没有可用的显示器，或规则里的窗口大小无效".into());
     };
-    match platform::apply_placement(hwnd, &placement) {
+    let was_minimized = restore_minimized && platform::is_minimized(hwnd);
+    let written = if restore_minimized { platform::restore_and_apply_placement(hwnd, &placement) } else { platform::apply_placement(hwnd, &placement) };
+    match written {
         Ok(platform::ApplyOutcome::Unchanged) => {
             if !platform::is_app_window(hwnd) { return Ok(None); }
             crate::store::log_line(&format!("{} -> already matches; left untouched", rule.exe));
-            Ok(Some(ApplyReport { outcome: ApplyResult::Unchanged, message: "窗口已经符合规则，无需移动".into() }))
+            Ok(Some(ApplyReport { outcome: ApplyResult::Unchanged, message: "窗口已经符合规则，无需移动".into(), restored: false }))
         }
         Ok(platform::ApplyOutcome::Changed) => {
             thread::sleep(Duration::from_millis(220));
@@ -274,11 +276,11 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Option
             } else {
                 (ApplyResult::Placed, Outcome::Placed, "已放到目标显示器和原大小")
             };
-            let message = format!("{how}：{}", placement.target.label);
+            let message = if was_minimized { format!("已从最小化还原，{how}：{}", placement.target.label) } else { format!("{how}：{}", placement.target.label) };
             crate::store::log_line(&format!("{} -> {} [{}x{} @ {},{}]", rule.exe, message, placement.normal.width(), placement.normal.height(), placement.normal.left, placement.normal.top));
             let event = ActivityEvent::new(now_ms(), &rule.exe, &rule.name, outcome, Some(placement.target.label.clone()), Some(placement.normal.width()), Some(placement.normal.height()), message.clone());
             shared.record_event(event);
-            Ok(Some(ApplyReport { outcome: result, message }))
+            Ok(Some(ApplyReport { outcome: result, message, restored: was_minimized }))
         }
         Err(reason) => Err(format!("未能还原：{reason}")),
     }
@@ -414,36 +416,63 @@ mod tests {
         let window = create_test_window();
         let mut rule = sample_rule(&m);
         let shared = Shared::new(crate::model::Config::default(), None, vec![]);
-        let first = apply_window_once(window.0, &rule, &shared).unwrap().unwrap();
+        let first = apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap();
         assert_eq!(first.outcome, ApplyResult::Placed);
         assert!(platform::placement_matches(window.0, &compute_placement(&rule, &monitors).unwrap()));
         assert_eq!(shared.activity.lock().unwrap().len(), 1);
         // Clicking again when it already matches reports success without a write or another event.
-        let again = apply_window_once(window.0, &rule, &shared).unwrap().unwrap();
+        let again = apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap();
         assert_eq!(again.outcome, ApplyResult::Unchanged);
         assert_eq!(shared.activity.lock().unwrap().len(), 1);
         // Explicitly switching an existing window to maximized is one placement, not a restart.
         rule.state = WindowState::Maximized;
-        let maximized = apply_window_once(window.0, &rule, &shared).unwrap().unwrap();
+        let maximized = apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap();
         assert_eq!(maximized.outcome, ApplyResult::Placed);
         assert!(platform::is_zoomed(window.0));
         assert_eq!(shared.activity.lock().unwrap().len(), 2);
-        assert_eq!(apply_window_once(window.0, &rule, &shared).unwrap().unwrap().outcome, ApplyResult::Unchanged);
+        assert_eq!(apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap().outcome, ApplyResult::Unchanged);
         assert_eq!(shared.activity.lock().unwrap().len(), 2);
         // An explicit normal rule restores that same window; a minimized one is never restored.
         rule.state = WindowState::Normal;
-        assert_eq!(apply_window_once(window.0, &rule, &shared).unwrap().unwrap().outcome, ApplyResult::Placed);
+        assert_eq!(apply_window_once(window.0, &rule, &shared, false).unwrap().unwrap().outcome, ApplyResult::Placed);
         assert!(!platform::is_zoomed(window.0));
         assert_eq!(shared.activity.lock().unwrap().len(), 3);
         unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_MINIMIZE); }
         assert!(platform::is_minimized(window.0));
-        assert!(apply_window_once(window.0, &rule, &shared).unwrap().is_none());
+        assert!(apply_window_once(window.0, &rule, &shared, false).unwrap().is_none());
         assert!(platform::is_minimized(window.0));
         assert_eq!(shared.activity.lock().unwrap().len(), 3);
+        // Explicit Apply cancels minimization directly into the normal rule and records the real change once.
+        let restored = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(restored.outcome, ApplyResult::Placed);
+        assert!(restored.restored);
+        assert!(!platform::is_minimized(window.0));
+        assert!(platform::placement_matches(window.0, &compute_placement(&rule, &monitors).unwrap()));
+        assert_eq!(shared.activity.lock().unwrap().len(), 4);
+        let already = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(already.outcome, ApplyResult::Unchanged);
+        assert!(!already.restored);
+        assert_eq!(shared.activity.lock().unwrap().len(), 4);
+        // A window minimized while maximized comes straight back maximized when that is the rule.
+        rule.state = WindowState::Maximized;
+        assert_eq!(apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap().outcome, ApplyResult::Placed);
+        assert!(platform::is_zoomed(window.0));
+        assert_eq!(shared.activity.lock().unwrap().len(), 5);
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(window.0 as _, windows_sys::Win32::UI::WindowsAndMessaging::SW_MINIMIZE); }
+        assert!(platform::is_minimized(window.0));
+        let maximized = apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap();
+        assert_eq!(maximized.outcome, ApplyResult::Placed);
+        assert!(maximized.restored);
+        assert!(!platform::is_minimized(window.0));
+        assert!(platform::is_zoomed(window.0));
+        assert!(platform::placement_matches(window.0, &compute_placement(&rule, &monitors).unwrap()));
+        assert_eq!(shared.activity.lock().unwrap().len(), 6);
+        assert_eq!(apply_window_once(window.0, &rule, &shared, true).unwrap().unwrap().outcome, ApplyResult::Unchanged);
+        assert_eq!(shared.activity.lock().unwrap().len(), 6);
     }
 
     #[test]
-    fn manual_target_choice_prefers_foreground_then_z_order_and_reports_minimized_or_missing() {
+    fn manual_target_choice_uses_foreground_visible_then_minimized_and_reports_missing() {
         let exe = "c:\\apps\\notes.exe";
         let first = id(1, 1); let second = id(2, 1); let other_exe = id(3, 2); let minimized = id(4, 1); let ineligible = id(5, 1);
         let make = |id, exe: &str, minimized, eligible| ManualCandidate { id, exe: exe.into(), minimized, eligible };
@@ -451,7 +480,8 @@ mod tests {
         assert_eq!(choose_manual_target(exe, 999, candidates()).unwrap(), first, "topmost eligible target when no target is foreground");
         assert_eq!(choose_manual_target(exe, second.hwnd, candidates()).unwrap(), second, "the foreground target wins over z-order");
         let only_minimized = vec![make(minimized, exe, true, false), make(other_exe, "c:\\apps\\other.exe", false, true)];
-        assert!(choose_manual_target(exe, minimized.hwnd, only_minimized).unwrap_err().contains("最小化"));
+        assert_eq!(choose_manual_target(exe, minimized.hwnd, only_minimized).unwrap(), minimized, "an explicitly requested apply may restore the only minimized target");
+        assert_eq!(choose_manual_target(exe, 999, candidates()).unwrap(), first, "minimized windows never displace an available visible target");
         assert!(choose_manual_target(exe, 999, vec![make(ineligible, exe, false, false)]).unwrap_err().contains("没有找到"));
     }
 
