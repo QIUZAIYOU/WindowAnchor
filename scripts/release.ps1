@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][ValidatePattern("^\d+\.\d+\.\d+$")][string]$Version,
     [switch]$BuildOnly
@@ -20,7 +20,8 @@ Write-Host "Version $Version matches Cargo.toml, tauri.conf.json and Cargo.lock.
 
 $notesPath = Join-Path $Root "docs/releases/v$Version.md"
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "Write release notes first: $notesPath" }
-$notes = (Get-Content -LiteralPath $notesPath -Raw).Trim()
+# The updater dialog renders notes as plain text, so remove Markdown heading markers for the manifest.
+$notes = ((Get-Content -LiteralPath $notesPath -Raw).Trim() -split '\r?\n' | ForEach-Object { $_ -replace '^#{1,6}\s+', '' -replace '^-\s+', [string][char]0x2022 + ' ' }) -join "`n"
 
 & node --check ui/app.js
 if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
