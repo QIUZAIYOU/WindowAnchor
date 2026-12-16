@@ -1,14 +1,17 @@
-use crate::model::{exe_display_name, exe_key, Monitor, Rect, RecordedPlacement, Rule, SavedWindow, WindowState};
+use crate::model::{exe_display_name, exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule, SavedWindow, WindowState};
 use std::collections::HashMap;
 use std::ffi::{c_void, OsString};
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStringExt;
 use std::ptr;
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
+use std::time::Duration;
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::Devices::Display::*;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows_sys::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR,
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, HDC, HMONITOR,
     MONITOR_DEFAULTTONEAREST, MONITORINFO, MONITORINFOEXW,
 };
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -20,6 +23,63 @@ use winreg::RegKey;
 pub fn enable_per_monitor_dpi_awareness() {
     // A manifest normally does this too. Calling it before any window exists also covers debug builds.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Event hook callback only wakes the watcher. No enumeration or positioning happens on the hook thread.
+pub struct EventSignal { signaled: Mutex<bool>, ready: Condvar }
+
+impl EventSignal {
+    fn wake(&self) {
+        if let Ok(mut flag) = self.signaled.lock() { *flag = true; }
+        self.ready.notify_all();
+    }
+
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let Ok(mut flag) = self.signaled.lock() else { return false };
+        if !*flag {
+            let Ok((guard, _)) = self.ready.wait_timeout(flag, timeout) else { return false };
+            flag = guard;
+        }
+        let woke = *flag;
+        *flag = false;
+        woke
+    }
+}
+
+static WINDOW_EVENT_SIGNAL: OnceLock<Arc<EventSignal>> = OnceLock::new();
+
+pub fn window_event_signal() -> Arc<EventSignal> {
+    WINDOW_EVENT_SIGNAL.get_or_init(|| Arc::new(EventSignal { signaled: Mutex::new(false), ready: Condvar::new() })).clone()
+}
+
+unsafe extern "system" fn on_window_event(_hook: *mut c_void, event: u32, hwnd: HWND, object: i32, child: i32, _thread: u32, _time: u32) {
+    if hwnd.is_null() || object != 0 || child != 0 { return; }
+    // Top-level window create/destroy/show/hide/cloak/uncloak. Other object events are ignored.
+    if matches!(event, 0x8000 | 0x8001 | 0x8002 | 0x8003 | 0x8017 | 0x8018) {
+        if let Some(signal) = WINDOW_EVENT_SIGNAL.get() { signal.wake(); }
+    }
+}
+
+/// Registers an out-of-context hook on its own message-loop thread. If Windows refuses the hook, the
+/// watcher still works through its timed reconciliation.
+pub fn start_window_event_hook() -> bool {
+    let (tx, rx) = mpsc::channel();
+    let spawned = std::thread::Builder::new().name("window-events".into()).spawn(move || {
+        let mut msg: MSG = unsafe { zeroed() };
+        unsafe { PeekMessageW(&mut msg, ptr::null_mut(), 0, 0, PM_NOREMOVE) };
+        let hook = unsafe {
+            SetWinEventHook(0x8000, 0x8018, ptr::null_mut(), Some(on_window_event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS)
+        };
+        if hook.is_null() { let _ = tx.send(false); return; }
+        let _ = tx.send(true);
+        loop {
+            let result = unsafe { GetMessageW(&mut msg, ptr::null_mut(), 0, 0) };
+            if result <= 0 { break; }
+            unsafe { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        }
+        unsafe { UnhookWinEvent(hook) };
+    });
+    spawned.is_ok() && rx.recv_timeout(Duration::from_secs(1)).unwrap_or(false)
 }
 
 pub fn single_instance_mutex() -> Option<HANDLE> {
@@ -291,46 +351,73 @@ fn is_cloaked(hwnd: HWND) -> bool {
     hr >= 0 && cloaked != 0
 }
 
-pub fn is_app_window(hwnd: isize) -> bool {
-    let h = hwnd_of(hwnd);
+fn is_main_window(h: HWND, include_minimized: bool) -> bool {
     unsafe {
-        if IsWindow(h) == 0 || IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+        if IsWindow(h) == 0 {
             return false;
         }
-        if !GetWindow(h, GW_OWNER).is_null() {
+        if include_minimized {
+            // A minimized window is still an open program. It must not look like a newly launched one
+            // when the user restores it.
+            if IsWindowVisible(h) == 0 && IsIconic(h) == 0 { return false; }
+        } else if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
             return false;
         }
-        if GetAncestor(h, GA_ROOT) != h {
-            return false;
-        }
+        if !GetWindow(h, GW_OWNER).is_null() || GetAncestor(h, GA_ROOT) != h { return false; }
         let ex_style = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
-        if ex_style & WS_EX_TOOLWINDOW != 0 {
-            return false;
-        }
-        if h == GetShellWindow() {
-            return false;
-        }
+        if ex_style & WS_EX_TOOLWINDOW != 0 || h == GetShellWindow() { return false; }
         let mut r: RECT = zeroed();
-        if GetWindowRect(h, &mut r) == 0 || r.right <= r.left || r.bottom <= r.top {
-            return false;
-        }
+        if GetWindowRect(h, &mut r) == 0 || r.right <= r.left || r.bottom <= r.top { return false; }
+        !is_cloaked(h)
     }
-    !is_cloaked(h)
 }
 
-unsafe extern "system" fn collect_window(hwnd: HWND, data: LPARAM) -> BOOL {
-    let list = &mut *(data as *mut Vec<isize>);
+/// A window a user can capture or restore. Minimized windows are deliberately not capturable.
+pub fn is_app_window(hwnd: isize) -> bool { is_main_window(hwnd_of(hwnd), false) }
+
+/// A window that represents an open program. Minimized windows are included, but still visible
+/// splash/helper windows with an owner or the tool-window style are not.
+pub fn is_open_app_window(hwnd: isize) -> bool {
+    hwnd != 0 && window_pid(hwnd_of(hwnd)) != std::process::id() && is_main_window(hwnd_of(hwnd), true)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowInstance { pub hwnd: isize, pub pid: u32 }
+
+/// Identity includes the owning process so a recycled numeric HWND cannot masquerade as an old window.
+pub fn same_window_alive(window: &WindowInstance) -> bool {
+    let h = hwnd_of(window.hwnd);
+    unsafe { IsWindow(h) != 0 && window_pid(h) == window.pid }
+}
+
+unsafe extern "system" fn collect_top_level(hwnd: HWND, data: LPARAM) -> BOOL {
+    let list = &mut *(data as *mut Vec<WindowInstance>);
+    let pid = window_pid(hwnd);
+    if pid != 0 { list.push(WindowInstance { hwnd: hwnd as isize, pid }); }
+    1
+}
+
+/// All top-level HWNDs, including hidden helpers. Used only to recognise windows that already existed
+/// when a baseline was taken; hidden helpers never enter the open-program session.
+pub fn top_level_windows() -> Vec<WindowInstance> {
+    let mut list = Vec::new();
+    unsafe { EnumWindows(Some(collect_top_level), &mut list as *mut _ as LPARAM) };
+    list
+}
+
+unsafe extern "system" fn collect_open_app(hwnd: HWND, data: LPARAM) -> BOOL {
     let value = hwnd as isize;
-    if is_app_window(value) {
-        list.push(value);
+    if is_open_app_window(value) {
+        let list = &mut *(data as *mut Vec<WindowInstance>);
+        list.push(WindowInstance { hwnd: value, pid: window_pid(hwnd) });
     }
     1
 }
 
-/// Every currently visible, unowned, non-tool top-level window. Dialogs with an owner are excluded.
-pub fn eligible_windows() -> Vec<isize> {
-    let mut list: Vec<isize> = Vec::new();
-    unsafe { EnumWindows(Some(collect_window), &mut list as *mut _ as LPARAM) };
+/// Visible (including minimized) main windows of other programs, in Z order.
+pub fn open_app_windows() -> Vec<WindowInstance> {
+    let mut list = Vec::new();
+    unsafe { EnumWindows(Some(collect_open_app), &mut list as *mut _ as LPARAM) };
     list
 }
 
@@ -505,6 +592,72 @@ fn capture_window(hwnd: HWND) -> Result<Rule, String> {
     })
 }
 
+fn normalised_draft(m: &Monitor, raw: Rect, state: WindowState, iconic: bool) -> SavedWindow {
+    let max_w = m.work.width().max(1);
+    let max_h = m.work.height().max(1);
+    let valid_w = raw.width() > 0;
+    let valid_h = raw.height() > 0;
+    let w = if valid_w { raw.width().min(max_w) } else { (max_w * 3 / 4).max(1) };
+    let h = if valid_h { raw.height().min(max_h) } else { (max_h * 3 / 4).max(1) };
+    // A maximized window's restore rectangle can belong to another display. Only reuse it when its
+    // left/top edge is on the chosen work area; otherwise start with a centred fallback.
+    let raw_x = raw.left - m.work.left;
+    let raw_y = raw.top - m.work.top;
+    let x = if state == WindowState::Normal && !iconic || (valid_w && raw_x >= 0 && raw_x + w <= max_w) {
+        raw_x.clamp(0, max_w - w)
+    } else { (max_w - w) / 2 };
+    let y = if state == WindowState::Normal && !iconic || (valid_h && raw_y >= 0 && raw_y + h <= max_h) {
+        raw_y.clamp(0, max_h - h)
+    } else { (max_h - h) / 2 };
+    SavedWindow { x, y, w, h }
+}
+
+fn open_program_from_window(value: isize) -> Option<OpenProgram> {
+    if !is_open_app_window(value) { return None; }
+    let h = hwnd_of(value);
+    let exe = exe_path_of_pid(window_pid(h))?;
+    if unsupported_capture_exe(&exe).is_some() { return None; }
+    let mut wp: WINDOWPLACEMENT = unsafe { zeroed() };
+    wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+    if unsafe { GetWindowPlacement(h, &mut wp) } == 0 { return None; }
+    let iconic = is_minimized(value);
+    let state = if !iconic && unsafe { IsZoomed(h) } != 0 || iconic && wp.flags & WPF_RESTORETOMAXIMIZED != 0 {
+        WindowState::Maximized
+    } else { WindowState::Normal };
+    let gdi = unsafe {
+        let hmon = if iconic { MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONEAREST) } else { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
+        let mut mi: MONITORINFOEXW = zeroed();
+        mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmon, &mut mi.monitorInfo as *mut MONITORINFO) == 0 { return None; }
+        wide_string(&mi.szDevice)
+    };
+    let live = enumerate_live();
+    let m = live.into_iter().find(|m| m.gdi_name.eq_ignore_ascii_case(&gdi))?;
+    let raw = if !iconic && state == WindowState::Normal {
+        window_rect(value).unwrap_or_else(|| rect_from(wp.rcNormalPosition))
+    } else { rect_from(wp.rcNormalPosition) };
+    let window = normalised_draft(&m.info, raw, state, iconic);
+    Some(OpenProgram { exe: exe.clone(), name: exe_display_name(&exe), monitor: m.info.key(), layout: m.info.layout(), window, state, minimized: iconic })
+}
+
+/// Choose among currently open main windows without touching them. One row per executable; a normal
+/// visible window is preferred to a minimized one when both are open.
+pub fn list_open_programs() -> Vec<OpenProgram> {
+    let mut programs: Vec<OpenProgram> = Vec::new();
+    let mut by_exe: HashMap<String, usize> = HashMap::new();
+    for item in open_app_windows() {
+        let Some(found) = open_program_from_window(item.hwnd) else { continue };
+        if let Some(&index) = by_exe.get(&found.exe) {
+            if programs[index].minimized && !found.minimized { programs[index] = found; }
+        } else {
+            by_exe.insert(found.exe.clone(), programs.len());
+            programs.push(found);
+        }
+    }
+    programs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.exe.cmp(&b.exe)));
+    programs
+}
+
 fn monitor_matches(hwnd: HWND, target: &Monitor) -> bool {
     let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     if hmon.is_null() {
@@ -518,64 +671,57 @@ fn monitor_matches(hwnd: HWND, target: &Monitor) -> bool {
     rect_from(mi.rcMonitor) == target.bounds
 }
 
-/// Position the normal window without activating it; for a maximized rule, maximize after placing.
-pub fn apply_placement(hwnd: isize, placement: &crate::model::Placement) -> Result<(), String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplyOutcome { Unchanged, Changed }
+
+fn rect_covers(r: Rect, area: Rect) -> bool {
+    r.left <= area.left + 1 && r.top <= area.top + 1 && r.right >= area.right - 1 && r.bottom >= area.bottom - 1
+}
+
+/// Only called for a genuinely new, visible, non-minimized window. Already matching windows are left
+/// without any show/move call. A maximized target is a single SetWindowPlacement, never a move
+/// followed by a maximize.
+pub fn apply_placement(hwnd: isize, placement: &crate::model::Placement) -> Result<ApplyOutcome, String> {
     let h = hwnd_of(hwnd);
     unsafe {
-        if IsWindow(h) == 0 {
-            return Err("窗口已经不在了".into());
-        }
-        if IsZoomed(h) != 0 || IsIconic(h) != 0 {
-            ShowWindow(h, SW_SHOWNOACTIVATE);
-        }
+        if IsWindow(h) == 0 { return Err("窗口已经不在了".into()); }
+        if IsIconic(h) != 0 || IsWindowVisible(h) == 0 || is_cloaked(h) { return Ok(ApplyOutcome::Unchanged); }
+        if placement_matches(hwnd, placement) { return Ok(ApplyOutcome::Unchanged); }
         let n = placement.normal;
-        let moved = SetWindowPos(
-            h,
-            ptr::null_mut(),
-            n.left,
-            n.top,
-            n.width(),
-            n.height(),
-            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
-        );
-        if moved == 0 {
-            return Err(format!("系统没有允许移动窗口：{}", std::io::Error::last_os_error()));
-        }
-        if placement.maximized {
+        let target = RECT { left: n.left, top: n.top, right: n.right, bottom: n.bottom };
+        if placement.maximized || IsZoomed(h) != 0 {
             let mut wp: WINDOWPLACEMENT = zeroed();
             wp.length = size_of::<WINDOWPLACEMENT>() as u32;
-            if GetWindowPlacement(h, &mut wp) == 0 {
-                return Err("读不到窗口状态，无法最大化".into());
-            }
-            wp.rcNormalPosition = RECT { left: n.left, top: n.top, right: n.right, bottom: n.bottom };
-            wp.showCmd = SW_SHOWMAXIMIZED as u32;
+            if GetWindowPlacement(h, &mut wp) == 0 { return Err("读不到窗口状态，无法设置位置".into()); }
+            wp.rcNormalPosition = target;
+            wp.showCmd = if placement.maximized { SW_SHOWMAXIMIZED as u32 } else { SW_SHOWNORMAL as u32 };
             wp.flags &= !WPF_RESTORETOMAXIMIZED;
             if SetWindowPlacement(h, &wp) == 0 {
-                return Err(format!("系统没有允许最大化窗口：{}", std::io::Error::last_os_error()));
+                return Err(format!("系统没有允许调整窗口：{}", std::io::Error::last_os_error()));
             }
+        } else {
+            let moved = SetWindowPos(h, ptr::null_mut(), n.left, n.top, n.width(), n.height(), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+            if moved == 0 { return Err(format!("系统没有允许移动窗口：{}", std::io::Error::last_os_error())); }
         }
+        Ok(ApplyOutcome::Changed)
     }
-    Ok(())
 }
 
 pub fn placement_matches(hwnd: isize, placement: &crate::model::Placement) -> bool {
     let h = hwnd_of(hwnd);
     unsafe {
-        if IsWindow(h) == 0 || IsWindowVisible(h) == 0 {
-            return false;
-        }
+        if IsWindow(h) == 0 || IsWindowVisible(h) == 0 || IsIconic(h) != 0 || is_cloaked(h) { return false; }
+        if !monitor_matches(h, &placement.target) { return false; }
         if placement.maximized {
-            IsZoomed(h) != 0 && !is_cloaked(h) && monitor_matches(h, &placement.target)
+            // Borderless/full-screen windows also already fill the target work area. Downgrading
+            // them to a maximized window would visibly shrink the user's window for no gain.
+            IsZoomed(h) != 0 || window_rect(hwnd).map(|r| rect_covers(r, placement.target.work)).unwrap_or(false)
         } else {
-            if IsZoomed(h) != 0 {
-                return false;
-            }
+            if IsZoomed(h) != 0 { return false; }
             let Some(rect) = window_rect(hwnd) else { return false };
             let close = |a: i32, b: i32| (a - b).abs() <= 1;
-            close(rect.left, placement.normal.left)
-                && close(rect.top, placement.normal.top)
-                && close(rect.width(), placement.normal.width())
-                && close(rect.height(), placement.normal.height())
+            close(rect.left, placement.normal.left) && close(rect.top, placement.normal.top)
+                && close(rect.width(), placement.normal.width()) && close(rect.height(), placement.normal.height())
         }
     }
 }
@@ -645,8 +791,9 @@ mod tests {
         assert!(is_app_window(window.0), "test window should be a normal top-level application window");
         let mut rule = sample_rule(&m);
         let placement = compute_placement(&rule, &monitors).unwrap();
-        apply_placement(window.0, &placement).unwrap();
+        assert_eq!(apply_placement(window.0, &placement).unwrap(), ApplyOutcome::Changed);
         assert!(placement_matches(window.0, &placement));
+        assert_eq!(apply_placement(window.0, &placement).unwrap(), ApplyOutcome::Unchanged, "a matching window must not be written again");
 
         let captured = capture_window(hwnd_of(window.0)).unwrap();
         assert_eq!(captured.exe, exe_key(&std::fs::canonicalize(std::env::current_exe().unwrap()).unwrap().to_string_lossy()));
@@ -657,8 +804,9 @@ mod tests {
 
         rule.state = WindowState::Maximized;
         let maximized = compute_placement(&rule, &monitors).unwrap();
-        apply_placement(window.0, &maximized).unwrap();
+        assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Changed);
         assert!(placement_matches(window.0, &maximized), "window should be maximized on the target monitor");
+        assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Unchanged, "already maximized on target is a no-op");
         let captured_max = capture_window(hwnd_of(window.0)).unwrap();
         assert_eq!(captured_max.state, WindowState::Maximized);
         assert_eq!(captured_max.window, rule.window);
@@ -682,5 +830,68 @@ mod tests {
         assert_eq!(placement.target.bounds, other.bounds);
         apply_placement(window.0, &placement).unwrap();
         assert!(placement_matches(window.0, &placement));
+    }
+
+    #[test]
+    fn matching_maximized_and_minimized_windows_are_never_touched() {
+        enable_per_monitor_dpi_awareness();
+        let monitors = enumerate_monitors();
+        let m = monitors.iter().find(|m| m.primary).or_else(|| monitors.first()).expect("test display").clone();
+        let window = create_test_window();
+        let mut rule = sample_rule(&m); rule.state = WindowState::Maximized;
+        let maximized = compute_placement(&rule, &monitors).unwrap();
+        assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Changed);
+        // A different saved restore rectangle must not rewrite a window which is already maximized
+        // on the target display.
+        let mut other_restore = rule.clone();
+        other_restore.window.x += 13; other_restore.window.y += 9; other_restore.window.w = other_restore.window.w.min(m.work.width());
+        other_restore.window.h = other_restore.window.h.min(m.work.height());
+        let another = compute_placement(&other_restore, &monitors).unwrap();
+        let before: WINDOWPLACEMENT = unsafe { let mut wp: WINDOWPLACEMENT = zeroed(); wp.length = size_of::<WINDOWPLACEMENT>() as u32; assert!(GetWindowPlacement(hwnd_of(window.0), &mut wp) != 0); wp };
+        assert!(placement_matches(window.0, &another));
+        assert_eq!(apply_placement(window.0, &another).unwrap(), ApplyOutcome::Unchanged);
+        let after: WINDOWPLACEMENT = unsafe { let mut wp: WINDOWPLACEMENT = zeroed(); wp.length = size_of::<WINDOWPLACEMENT>() as u32; assert!(GetWindowPlacement(hwnd_of(window.0), &mut wp) != 0); wp };
+        assert_eq!(rect_from(before.rcNormalPosition), rect_from(after.rcNormalPosition), "no-op must not rewrite the restore rectangle");
+        assert!(is_zoomed(window.0));
+
+        // Minimizing is the user's decision. Even a plain apply call must not restore the window.
+        unsafe { ShowWindow(hwnd_of(window.0), SW_MINIMIZE) };
+        assert!(is_minimized(window.0));
+        assert!(!placement_matches(window.0, &maximized));
+        assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Unchanged);
+        assert!(is_minimized(window.0), "minimized window must stay minimized");
+        unsafe { ShowWindow(hwnd_of(window.0), SW_RESTORE) };
+    }
+
+    #[test]
+    fn a_fullscreen_like_window_already_filling_the_work_area_is_left_alone() {
+        enable_per_monitor_dpi_awareness();
+        let monitors = enumerate_monitors();
+        let m = monitors.iter().find(|m| m.primary).or_else(|| monitors.first()).expect("test display").clone();
+        let window = create_test_window();
+        let mut rule = sample_rule(&m);
+        rule.window = SavedWindow { x: 0, y: 0, w: m.work.width(), h: m.work.height() }; rule.state = WindowState::Normal;
+        let normal = compute_placement(&rule, &monitors).unwrap();
+        assert_eq!(apply_placement(window.0, &normal).unwrap(), ApplyOutcome::Changed);
+        rule.state = WindowState::Maximized;
+        let maximized = compute_placement(&rule, &monitors).unwrap();
+        assert!(placement_matches(window.0, &maximized), "work-area coverage is already equivalent to maximized");
+        assert_eq!(apply_placement(window.0, &maximized).unwrap(), ApplyOutcome::Unchanged);
+    }
+
+    #[test]
+    fn picked_program_geometry_is_normalised_into_the_work_area() {
+        let m = Monitor { device_path: "s".into(), hardware_key: Some("hw".into()), label: "Screen".into(), bounds: Rect { left: 100, top: 50, right: 1100, bottom: 750 }, work: Rect { left: 100, top: 50, right: 1100, bottom: 700 }, dpi: 96, rotation: 1, primary: false };
+        // A normal window on the work area keeps its relative coordinates.
+        let normal = normalised_draft(&m, Rect { left: 150, top: 90, right: 750, bottom: 490 }, WindowState::Normal, false);
+        assert_eq!(normal, SavedWindow { x: 50, y: 40, w: 600, h: 400 });
+        // A maximized window whose restore rectangle belonged to another screen gets a valid,
+        // centred fallback that the existing create_rule validation accepts.
+        let restored = normalised_draft(&m, Rect { left: -1900, top: -200, right: 0, bottom: 1000 }, WindowState::Maximized, false);
+        assert!(restored.x >= 0 && restored.y >= 0 && restored.w <= m.work.width() && restored.h <= m.work.height());
+        assert!(restored.x + restored.w <= m.work.width() && restored.y + restored.h <= m.work.height());
+        // Minimized windows with a last normal placement on this screen keep it too.
+        let tiny = normalised_draft(&m, Rect { left: 100, top: 50, right: 101, bottom: 51 }, WindowState::Normal, true);
+        assert_eq!((tiny.x, tiny.y, tiny.w, tiny.h), (0, 0, 1, 1));
     }
 }

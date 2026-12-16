@@ -36,6 +36,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
             commands::recheck_displays,
+            commands::list_open_programs,
             commands::create_rule,
             commands::replace_rule,
             commands::update_rule,

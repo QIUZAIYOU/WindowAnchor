@@ -33,6 +33,19 @@ pub struct SavedWindow {
     pub h: i32,
 }
 
+/// A running program's main window, normalised into the same draft geometry a rule uses.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenProgram {
+    pub exe: String,
+    pub name: String,
+    pub monitor: MonitorKey,
+    pub layout: Layout,
+    pub window: SavedWindow,
+    pub state: WindowState,
+    pub minimized: bool,
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum WindowState {

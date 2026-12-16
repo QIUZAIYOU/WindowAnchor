@@ -168,3 +168,64 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .capture-fields .form-error { color: var(--red); }
 .capture-dialog .form-row .select-wrap { position: relative; }
 .settings-right, .settings-left { min-width: 0; }
+
+
+/* Program picker and one-shot rule clarity. */
+.rule-actions { display: flex; align-items: center; gap: 8px; margin-top: 11px; }
+.rule-actions .btn { height: 34px; padding: 0 10px; gap: 6px; justify-content: center; font-size: 12px; white-space: nowrap; }
+.rule-actions .icon { width: 15px; height: 15px; flex: none; }
+.rule-actions .btn-add { flex: 0.92; }
+.rule-actions .btn-pick { flex: 1.08; color: #243E33; background: #EEF5DF; border-color: #C9D9AC; box-shadow: inset 0 1px 0 rgba(255,255,255,.55); }
+.rule-actions .btn-pick:hover { background: #E4F0CD; border-color: #AFC78A; }
+.btn-onboard-alt { height: 42px; padding: 0 14px; gap: 7px; border-radius: 10px; font-size: 13px; color: #294237; background: rgba(255,255,255,.78); border-color: #CBD8CD; }
+.btn-onboard-alt:hover { background: #FFFFFF; border-color: #9EB6A5; }
+.btn-onboard-alt .icon { width: 17px; height: 17px; }
+
+.picker-dialog { width: 632px; max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.picker-check { background: #DDF0C1; color: #28513F; box-shadow: inset 0 0 0 1px rgba(255,255,255,.5); }
+.picker-tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 24px 12px; }
+.picker-search { flex: 1; min-width: 0; height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid #D5E0D9; border-radius: 9px; background: #F8FAF7; color: #5F766C; }
+.picker-search:focus-within { border-color: #6E9F8D; box-shadow: 0 0 0 3px rgba(31,131,106,.10); background: #FFFFFF; }
+.picker-search > .icon { width: 16px; height: 16px; flex: none; }
+.picker-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; }
+.picker-search input::placeholder { color: #7A8E85; }
+.picker-refresh { flex: none; height: 36px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; color: #365548; background: #FFFFFF; border: 1px solid #D5E0D9; border-radius: 9px; font-size: 12px; }
+.picker-refresh:hover { background: #F1F6F0; border-color: #B8CBC0; }
+.picker-refresh .icon { width: 15px; height: 15px; }
+.picker-refresh:disabled { opacity: .62; }
+.picker-refresh:disabled .icon, .picker-state > .icon { animation: picker-spin 1.2s linear infinite; }
+.picker-body { flex: 1; min-height: 170px; max-height: 384px; overflow-y: auto; margin: 0 14px 0 24px; padding-right: 8px; }
+.picker-body::-webkit-scrollbar { width: 5px; }
+.picker-body::-webkit-scrollbar-thumb { background: #CAD8D0; border-radius: 99px; }
+.picker-list { display: flex; flex-direction: column; gap: 5px; padding: 1px 0 4px; }
+.picker-row { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink); text-align: left; transition: background .12s ease, border-color .12s ease; }
+.picker-row:hover, .picker-row:focus-visible { background: #F2F7E9; border-color: #D5E3B8; }
+.picker-row .app-tile { width: 34px; height: 34px; flex: none; border-radius: 9px; font-size: 12px; }
+.picker-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.picker-name { color: #1D352B; font-size: 13px; line-height: 1.25; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-path { color: #6C8177; font-family: var(--font-mono); font-size: 10px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-status { flex: none; display: inline-flex; align-items: center; gap: 4px; color: #5B7266; font-size: 11px; white-space: nowrap; }
+.picker-status .icon { width: 13px; height: 13px; color: #487B68; }
+.picker-existing { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; color: #526A3C; background: #EDF4DE; border: 1px solid #DCE8C7; border-radius: 99px; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.picker-existing .icon { width: 11px; height: 11px; stroke-width: 2.4; }
+.picker-enter { flex: none; width: 22px; height: 22px; display: grid; place-items: center; color: #72897C; }
+.picker-enter .icon { width: 15px; height: 15px; }
+.picker-row.is-configured .picker-name { color: #425C50; }
+.picker-state { min-height: 214px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 22px; color: #667D72; text-align: center; font-size: 11px; line-height: 1.6; }
+.picker-state > .icon { width: 27px; height: 27px; color: #658477; margin-bottom: 2px; }
+.picker-state strong { color: #29483B; font-size: 13px; font-weight: 600; }
+.picker-state .btn { margin-top: 5px; height: 32px; padding: 0 12px; font-size: 12px; }
+.picker-state.is-error > .icon { color: var(--red); animation: none; }
+.picker-state.is-error span { color: #8A4A42; max-width: 390px; }
+.picker-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 13px 22px 15px 24px; border-top: 1px solid #E8EEEA; margin-top: 6px; }
+.picker-foot > span { flex: 1; display: inline-flex; align-items: center; gap: 5px; color: #667C71; font-size: 11px; line-height: 1.5; }
+.picker-foot > span .icon { width: 14px; height: 14px; flex: none; }
+.picker-foot .btn { height: 32px; padding: 0 13px; font-size: 12px; }
+@keyframes picker-spin { to { transform: rotate(360deg); } }
+
+/* A maximized placeholder fills the work area, not the saved restore rectangle. */
+.layout-map .win.is-maximized { border-radius: 2px; }
+.layout-map .win.is-maximized .win-tag { background: rgba(20,42,14,.13); padding: 3px 5px; border-radius: 4px; }
+.off-map .win.is-fallback.is-maximized { left: 4px; top: 4px; width: calc(100% - 8px); height: calc(100% - 8px); border-radius: 2px; padding: 6px 7px; }
+.off-map .win.is-fallback.is-maximized .win-tag { left: 7px; bottom: 6px; }
+.capture-window.is-maximized { left: 5px; top: 5px; width: calc(100% - 10px); height: calc(100% - 10px); border-radius: 2px; }

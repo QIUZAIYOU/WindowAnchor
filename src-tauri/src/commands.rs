@@ -132,6 +132,12 @@ pub fn recheck_displays(shared: State<'_, Arc<Shared>>) -> Snapshot {
     snapshot(shared.inner())
 }
 
+/// Read-only discovery for the picker. Merely reading placement never moves a running window.
+#[tauri::command]
+pub fn list_open_programs() -> Vec<crate::model::OpenProgram> {
+    platform::list_open_programs()
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct RuleInput {
     pub exe: String,
@@ -223,7 +229,7 @@ pub fn create_rule(input: RuleInput, shared: State<'_, Arc<Shared>>) -> Result<(
     let rule = build_rule(&input, None, &monitors)?;
     mutate(shared.inner(), |config| {
         if config.rules.iter().any(|r| r.exe == rule.exe) {
-            return Err("already_exists: 这个程序已经有一条规则，请重新记录并选择是否覆盖。".into());
+            return Err("already_exists: 这个程序已经有一条规则。".into());
         }
         config.rules.push(rule.clone());
         Ok(())
