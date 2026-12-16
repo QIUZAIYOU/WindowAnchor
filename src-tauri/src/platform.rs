@@ -432,6 +432,50 @@ pub fn window_rect(hwnd: isize) -> Option<Rect> {
     Some(rect_from(r))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverlayGeometry {
+    pub visible: Rect,
+    pub work: Rect,
+    pub dpi: u32,
+}
+
+/// Visible target bounds, work area and effective monitor DPI, all in physical pixels.
+/// GetDpiForWindow reports 96 for DPI-unaware targets, which is not the scale WebView2 uses.
+pub fn capture_overlay_geometry(hwnd: isize) -> Option<OverlayGeometry> {
+    let h = hwnd_of(hwnd);
+    let visible = visible_frame(hwnd)?;
+    unsafe {
+        let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 { return None; }
+        let mut dpi_x = 0u32; let mut dpi_y = 0u32;
+        let dpi = if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi_x, &mut dpi_y) == 0 && dpi_x > 0 { dpi_x } else { GetDpiForWindow(h) };
+        Some(OverlayGeometry { visible, work: rect_from(info.rcWork), dpi: if dpi == 0 { 96 } else { dpi } })
+    }
+}
+
+/// The floating prompt is a topmost tool window that must never become the active target.
+pub fn prepare_capture_overlay(hwnd: isize) {
+    unsafe {
+        let h = hwnd_of(hwnd);
+        let style = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+        SetWindowLongPtrW(h, GWL_EXSTYLE, (style | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize);
+    }
+}
+
+pub fn show_capture_overlay(hwnd: isize, x: i32, y: i32, width: i32, height: i32) -> bool {
+    unsafe {
+        SetWindowPos(hwnd_of(hwnd), HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER) != 0
+    }
+}
+
+pub fn hide_capture_overlay(hwnd: isize) {
+    if hwnd != 0 {
+        unsafe { ShowWindow(hwnd_of(hwnd), SW_HIDE); }
+    }
+}
+
 /// Invisible resize borders included by GetWindowRect but not painted by DWM.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct FrameInsets { left: i32, top: i32, right: i32, bottom: i32 }
@@ -547,8 +591,6 @@ fn unsupported_capture_exe(exe: &str) -> Option<&'static str> {
     }
 }
 
-/// Capture the foreground window's executable, display, normal outer rectangle and maximized state.
-
 /// The eframe settings window belonging to this process. The tray uses a native window too, so
 /// match the title rather than just taking the first top-level window of the process.
 pub fn own_main_window() -> isize {
@@ -601,21 +643,27 @@ pub fn hide_window(hwnd: isize) {
     }
 }
 
-pub fn capture_foreground() -> Result<Rule, String> {
-    let hwnd = unsafe { GetForegroundWindow() };
-    if hwnd.is_null() {
-        return Err("没有取得前台窗口，请重新试一次".into());
+/// Read-only probe used to decide whether the active window can receive the floating record button.
+pub fn probe_capture_target(hwnd: isize) -> Option<Rule> {
+    if hwnd == 0 || pid_of_window(hwnd) == std::process::id() { return None; }
+    capture_window(hwnd_of(hwnd)).ok()
+}
+
+/// Capture the exact window selected while the guide was active, never a replacement foreground.
+pub fn capture_selected(window: &WindowInstance) -> Result<Rule, String> {
+    if window.pid == std::process::id() {
+        return Err("记录到的是本工具，请重新选择目标窗口".into());
     }
-    if window_pid(hwnd) == std::process::id() {
-        return Err("记录到的是本工具。倒计时期间请切换到目标应用".into());
+    if !same_window_alive(window) {
+        return Err("目标窗口已经关闭，请重新选择".into());
     }
-    capture_window(hwnd)
+    capture_window(hwnd_of(window.hwnd))
 }
 
 fn capture_window(hwnd: HWND) -> Result<Rule, String> {
     let value = hwnd as isize;
     if !is_app_window(value) {
-        return Err("前台窗口不是可记录的普通应用主窗口，请等它显示完成再试".into());
+        return Err("这个窗口不是可记录的普通应用主窗口，请等它显示完成再试".into());
     }
     let pid = window_pid(hwnd);
     let exe = exe_path_of_pid(pid).ok_or_else(|| "读不到这个应用的路径，它可能以更高权限运行".to_string())?;

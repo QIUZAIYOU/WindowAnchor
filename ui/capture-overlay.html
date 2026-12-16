@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>记录窗口</title>
+  <link rel="stylesheet" href="capture-overlay.css">
+</head>
+<body>
+  <div class="capture-float">
+    <button class="float-record" type="button" aria-label="记录窗口" title="记录当前激活的目标窗口">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M3.5 9h17M8 14.5h4M10 12.5v4"/></svg>
+      <span>记录窗口</span>
+    </button>
+    <button class="float-cancel" type="button" aria-label="取消记录" title="取消记录">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+    </button>
+  </div>
+  <script type="module" src="capture-overlay.js"></script>
+</body>
+</html>

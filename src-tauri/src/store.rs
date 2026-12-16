@@ -5,7 +5,9 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
+use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
 
 pub struct Loaded {
@@ -13,8 +15,14 @@ pub struct Loaded {
     pub warning: Option<String>,
 }
 
-/// The override exists for automated tests and for a portable diagnostics run.
-pub fn data_dir() -> PathBuf {
+const LOCATION_FILE: &str = "storage-location.json";
+const LOCATION_TMP: &str = "storage-location.json.tmp";
+static STORE_IO_LOCK: Mutex<()> = Mutex::new(());
+
+fn store_guard() -> MutexGuard<'static, ()> { STORE_IO_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) }
+
+/// Fixed anchor that remembers where the movable data lives. The override isolates both.
+fn bootstrap_dir() -> PathBuf {
     if let Some(custom) = std::env::var_os("WINDOWANCHOR_DATA_DIR") {
         if !custom.is_empty() {
             return PathBuf::from(custom);
@@ -24,6 +32,35 @@ pub fn data_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)
         .join("WindowAnchor")
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StorageLocation { version: u32, data_dir: PathBuf }
+
+fn location_path(base: &Path) -> PathBuf { base.join(LOCATION_FILE) }
+
+fn read_location(base: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(location_path(base)).ok()?;
+    let saved: StorageLocation = serde_json::from_str(&text).ok()?;
+    (saved.version == 1 && saved.data_dir.is_absolute()).then_some(saved.data_dir)
+}
+
+fn write_location(base: &Path, target: &Path) -> io::Result<()> {
+    fs::create_dir_all(base)?;
+    let tmp = base.join(LOCATION_TMP);
+    let mut file = File::create(&tmp)?;
+    serde_json::to_writer_pretty(&mut file, &StorageLocation { version: 1, data_dir: target.to_path_buf() }).map_err(io::Error::other)?;
+    file.write_all(b"\n")?;
+    file.sync_all()?;
+    drop(file);
+    replace_file(&tmp, &location_path(base))
+}
+
+/// Environment override and the default bootstrap keep automated tests away from real user data.
+pub fn data_dir() -> PathBuf {
+    let base = bootstrap_dir();
+    read_location(&base).unwrap_or(base)
 }
 
 pub fn config_path() -> PathBuf {
@@ -97,6 +134,7 @@ pub fn load_from(path: &Path) -> Loaded {
 }
 
 pub fn load() -> Loaded {
+    let _guard = store_guard();
     load_from(&config_path())
 }
 
@@ -129,15 +167,18 @@ pub fn save_to(path: &Path, config: &Config) -> io::Result<()> {
 }
 
 pub fn save(config: &Config) -> io::Result<()> {
+    let _guard = store_guard();
     save_to(&config_path(), config)
 }
 
 pub fn load_activity() -> Vec<ActivityEvent> {
+    let _guard = store_guard();
     let Ok(text) = fs::read_to_string(activity_path()) else { return Vec::new() };
     text.lines().filter(|line| !line.trim().is_empty()).filter_map(|line| serde_json::from_str(line).ok()).collect()
 }
 
 pub fn save_activity(events: &[ActivityEvent]) -> io::Result<()> {
+    let _guard = store_guard();
     let dir = data_dir();
     fs::create_dir_all(&dir)?;
     let path = activity_path();
@@ -154,6 +195,7 @@ pub fn save_activity(events: &[ActivityEvent]) -> io::Result<()> {
 
 /// Append a short diagnostic line. The log is deliberately local and bounded.
 pub fn log_line(message: &str) {
+    let _guard = store_guard();
     let dir = data_dir();
     if fs::create_dir_all(&dir).is_err() {
         return;
@@ -165,6 +207,96 @@ pub fn log_line(message: &str) {
     let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(path) else { return };
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let _ = writeln!(file, "[{stamp}] {message}");
+}
+
+fn display_path(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        if let Some(unc) = rest.strip_prefix(r"UNC\") { return PathBuf::from(format!(r"\\{unc}")); }
+        return PathBuf::from(rest);
+    }
+    path.to_path_buf()
+}
+
+fn canonical_dir(path: &Path) -> io::Result<PathBuf> { fs::canonicalize(path).map(|p| display_path(&p)) }
+
+fn rollback_files(paths: &[PathBuf]) { for path in paths { let _ = fs::remove_file(path); } }
+
+fn is_location_file(name: &OsStr) -> bool { name == LOCATION_FILE || name == LOCATION_TMP }
+
+/// Copy everything to empty staging files first; only switch the pointer after every copy is durable. Source files stay intact until the switch succeeds.
+fn migrate_in(base: &Path, target_raw: &Path) -> Result<String, String> {
+    let source_raw = read_location(base).unwrap_or_else(|| base.to_path_buf());
+    if !source_raw.is_dir() { return Err(format!("当前数据位置不可用，无法安全迁移：{}", source_raw.display())); }
+    let source = canonical_dir(&source_raw).map_err(|e| format!("读不到当前数据位置：{e}"))?;
+    let target = canonical_dir(target_raw).map_err(|e| format!("打不开所选文件夹：{e}"))?;
+    if !target.is_dir() { return Err("请选择一个文件夹，而不是文件。".into()); }
+    if source == target { return Err("这里就是当前保存位置，不需要迁移。".into()); }
+    if target.starts_with(&source) || source.starts_with(&target) { return Err("新位置不能和当前数据文件夹互相包含，请另选一个独立文件夹。".into()); }
+    let base_canon = canonical_dir(base).ok();
+    let returning_home = base_canon.as_ref() == Some(&target);
+    let mut target_entries = fs::read_dir(&target).map_err(|e| format!("读不到所选文件夹：{e}"))?;
+    for item in &mut target_entries {
+        let entry = item.map_err(|e| format!("读不到所选文件夹：{e}"))?;
+        if returning_home && is_location_file(&entry.file_name()) { continue; }
+        return Err(format!("“{}”里已有内容，请选一个空文件夹。", target.display()));
+    }
+    let mut files: Vec<PathBuf> = Vec::new();
+    let entries = fs::read_dir(&source).map_err(|e| format!("读不到当前数据文件夹：{e}"))?;
+    for item in entries {
+        let entry = item.map_err(|e| format!("读不到当前数据文件夹：{e}"))?;
+        if is_location_file(&entry.file_name()) { continue; }
+        let kind = entry.file_type().map_err(|e| format!("读不到 {}：{e}", entry.path().display()))?;
+        if kind.is_file() { files.push(entry.path()); }
+    }
+    files.sort();
+    let mut staged: Vec<PathBuf> = Vec::with_capacity(files.len());
+    for (index, original) in files.iter().enumerate() {
+        let staging = target.join(format!(".window-anchor-migrate-{index}.tmp"));
+        let copied = fs::copy(original, &staging).and_then(|bytes| {
+            if bytes != fs::metadata(original)?.len() { return Err(io::Error::other("复制的字节数与源文件不一致")); }
+            fs::OpenOptions::new().write(true).open(&staging)?.sync_all()
+        });
+        if let Err(error) = copied {
+            rollback_files(&staged);
+            return Err(format!("复制 {} 时失败：{error}。原位置和数据没有改动。", original.file_name().unwrap_or_default().to_string_lossy()));
+        }
+        staged.push(staging);
+    }
+    let mut published: Vec<PathBuf> = Vec::with_capacity(files.len());
+    for (staging, original) in staged.iter().zip(files.iter()) {
+        let destination = target.join(original.file_name().unwrap_or_default());
+        if let Err(error) = fs::rename(staging, &destination) {
+            rollback_files(&published); rollback_files(&staged);
+            return Err(format!("写入新位置时失败：{error}。原位置和数据没有改动。"));
+        }
+        published.push(destination);
+    }
+    let switched = if returning_home {
+        match fs::remove_file(location_path(base)) { Ok(()) => Ok(()), Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()), Err(error) => Err(error) }
+    } else { write_location(base, &target) };
+    if let Err(error) = switched {
+        rollback_files(&published); rollback_files(&staged);
+        return Err(format!("保存新位置时失败：{error}。原位置和数据没有改动。"));
+    }
+    let mut leftovers: Vec<String> = Vec::new();
+    for original in &files {
+        if let Err(error) = fs::remove_file(original) {
+            if error.kind() != io::ErrorKind::NotFound { leftovers.push(format!("{}（{error}）", original.file_name().unwrap_or_default().to_string_lossy())); }
+        }
+    }
+    if base_canon.as_ref() != Some(&source) && leftovers.is_empty() { let _ = fs::remove_dir(&source); }
+    if leftovers.is_empty() { Ok(format!("已把数据和日志迁移到 {}", target.display())) }
+    else { Ok(format!("已切换到 {}。旧位置有文件暂时没能清理：{}，可以稍后手动移除。", target.display(), leftovers.join("、"))) }
+}
+
+/// Move config, backups, activity and logs together, then persist the new active location.
+pub fn migrate_data_dir(target: &str) -> Result<String, String> {
+    let path = PathBuf::from(target.trim());
+    if target.trim().is_empty() || !path.is_absolute() { return Err("请选择一个有效的文件夹。".into()); }
+    let result = { let _guard = store_guard(); migrate_in(&bootstrap_dir(), &path) };
+    if result.is_ok() { log_line(&format!("data location changed: {}", data_dir().display())); }
+    result
 }
 
 #[cfg(test)]
@@ -264,5 +396,52 @@ mod tests {
         std::env::set_var("WINDOWANCHOR_DATA_DIR", &dir);
         assert_eq!(load_activity(), vec![good]);
         std::env::remove_var("WINDOWANCHOR_DATA_DIR");
+    }
+    #[test]
+    fn migration_moves_config_logs_and_activity_and_can_return_home() {
+        let root = std::env::temp_dir().join(format!("window-anchor-test-{}-migration", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let base = root.join("bootstrap"); let first = root.join("first"); let second = root.join("second");
+        for dir in [&base, &first, &second] { fs::create_dir_all(dir).unwrap(); }
+        let names = ["config.json", "config.json.bak", "activity.jsonl", "window-anchor.log", "window-anchor.old.log"];
+        for (index, name) in names.iter().enumerate() { fs::write(base.join(name), format!("payload-{index}")).unwrap(); }
+        fs::write(location_path(&base), "{broken").unwrap();
+        assert_eq!(read_location(&base), None, "a broken pointer must fall back to the bootstrap data");
+        fs::remove_file(location_path(&base)).unwrap();
+        migrate_in(&base, &first).unwrap();
+        for (index, name) in names.iter().enumerate() { assert_eq!(fs::read_to_string(first.join(name)).unwrap(), format!("payload-{index}")); assert!(!base.join(name).exists()); }
+        assert_eq!(read_location(&base), Some(canonical_dir(&first).unwrap()));
+        fs::write(first.join("window-anchor.log"), "new log").unwrap();
+        migrate_in(&base, &second).unwrap();
+        assert_eq!(fs::read_to_string(second.join("window-anchor.log")).unwrap(), "new log");
+        assert!(!first.join("config.json").exists());
+        assert_eq!(read_location(&base), Some(canonical_dir(&second).unwrap()));
+        migrate_in(&base, &base).unwrap();
+        assert_eq!(read_location(&base), None, "returning to the bootstrap removes the redirect");
+        assert_eq!(fs::read_to_string(base.join("config.json")).unwrap(), "payload-0");
+        assert_eq!(fs::read_to_string(base.join("activity.jsonl")).unwrap(), "payload-2");
+        assert_eq!(fs::read_to_string(base.join("window-anchor.log")).unwrap(), "new log");
+        assert!(!second.join("config.json").exists());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_migration_keeps_the_original_location_and_all_files() {
+        let root = std::env::temp_dir().join(format!("window-anchor-test-{}-migration-failure", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let base = root.join("bootstrap"); let occupied = root.join("occupied"); let nested = occupied.join("nested");
+        fs::create_dir_all(&base).unwrap(); fs::create_dir_all(&occupied).unwrap(); fs::create_dir_all(&nested).unwrap();
+        fs::write(location_path(&base), serde_json::to_string(&StorageLocation { version: 1, data_dir: occupied.clone() }).unwrap()).unwrap();
+        fs::write(occupied.join("config.json"), "original").unwrap();
+        let same = migrate_in(&base, &occupied).unwrap_err(); assert!(same.contains("当前保存位置"));
+        let inside = migrate_in(&base, &nested).unwrap_err(); assert!(inside.contains("互相包含"));
+        fs::remove_dir(&nested).unwrap();
+        let nonempty = root.join("not-empty"); fs::create_dir_all(&nonempty).unwrap(); fs::write(nonempty.join("notes.txt"), "mine").unwrap();
+        let refused = migrate_in(&base, &nonempty).unwrap_err(); assert!(refused.contains("已有内容"));
+        assert_eq!(fs::read_to_string(occupied.join("config.json")).unwrap(), "original");
+        assert_eq!(fs::read_to_string(nonempty.join("notes.txt")).unwrap(), "mine");
+        assert_eq!(read_location(&base), Some(occupied.clone()));
+        assert!(fs::read_dir(&occupied).unwrap().all(|entry| entry.unwrap().file_name() == "config.json"));
+        let _ = fs::remove_dir_all(&root);
     }
 }

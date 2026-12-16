@@ -6,9 +6,7 @@ use crate::store;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::process::Command;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 
@@ -333,7 +331,7 @@ pub struct CaptureResult {
     pub error: Option<String>,
 }
 
-fn fit_capture(mut rule: Rule) -> Rule {
+pub(crate) fn fit_capture(mut rule: Rule) -> Rule {
     let ww = rule.layout.work_w.max(1);
     let wh = rule.layout.work_h.max(1);
     rule.window.w = rule.window.w.clamp(1, ww);
@@ -346,36 +344,29 @@ fn fit_capture(mut rule: Rule) -> Rule {
 }
 
 #[tauri::command]
-pub fn begin_capture(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+pub fn begin_capture(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Result<crate::capture::CaptureView, String> {
+    crate::capture::begin(&app, shared.inner())
+}
+
+#[tauri::command]
+pub fn cancel_capture(app: AppHandle, shared: State<'_, Arc<Shared>>) {
+    crate::capture::cancel(&app, shared.inner());
+    crate::capture::reveal_main(&app);
+}
+
+#[tauri::command]
+pub fn record_active_target(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     let shared_arc = shared.inner().clone();
-    if shared_arc.capturing.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return Err("已经在等待记录下一个窗口，请先切换想固定的程序。".into());
-    }
-    let Some(window) = app.get_webview_window("main") else {
-        shared_arc.capturing.store(false, Ordering::SeqCst);
-        return Err("主窗口不存在，请重新打开程序。".into());
+    let target = crate::capture::take_target(&shared_arc)?;
+    crate::capture::hide_overlay(&app);
+    let _ = app.emit("capture-state", shared_arc.capture.view_current());
+    let captured = platform::capture_selected(&target).map(fit_capture).map_err(|error| format!("这次没有记录成功：{error}"));
+    crate::capture::reveal_main(&app);
+    let payload = match captured {
+        Ok(rule) => CaptureResult { ok: true, rule: Some(rule), error: None },
+        Err(error) => CaptureResult { ok: false, rule: None, error: Some(error) },
     };
-    if let Err(error) = window.hide() {
-        shared_arc.capturing.store(false, Ordering::SeqCst);
-        return Err(format!("无法暂时隐藏本窗口：{error}"));
-    }
-    let emitting_app = app.clone();
-    let finished_app = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
-        let captured = platform::capture_foreground().map(fit_capture).map_err(|e| format!("这次没有记录成功：{e}"));
-        if let Some(window) = finished_app.get_webview_window("main") {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-        }
-        let payload = match captured {
-            Ok(rule) => CaptureResult { ok: true, rule: Some(rule), error: None },
-            Err(error) => CaptureResult { ok: false, rule: None, error: Some(error) },
-        };
-        shared_arc.capturing.store(false, Ordering::SeqCst);
-        let _ = emitting_app.emit("capture-ready", payload);
-    });
+    let _ = app.emit("capture-ready", payload);
     Ok(())
 }
 
@@ -416,6 +407,46 @@ pub fn set_auto_check_updates(enabled: bool, shared: State<'_, Arc<Shared>>) -> 
 #[tauri::command]
 pub fn dismiss_warning(shared: State<'_, Arc<Shared>>) {
     shared.dismiss_warning();
+}
+
+/// Native picker; cancelling is not an error.
+#[tauri::command]
+pub fn choose_data_folder(app: AppHandle) -> Result<Option<String>, String> {
+    use windows::core::{w, IUnknown};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+    struct ComScope(bool);
+    impl Drop for ComScope { fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } } }
+    let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
+    if hr.is_err() && hr.0 != 0x80010106u32 as i32 { return Err(format!("无法打开文件夹选择窗口：{hr:?}")); }
+    let _com = ComScope(hr.is_ok());
+    let dialog: IFileOpenDialog = unsafe { CoCreateInstance(&FileOpenDialog, None::<&IUnknown>, CLSCTX_INPROC_SERVER) }
+        .map_err(|error| format!("无法打开文件夹选择窗口：{error}"))?;
+    unsafe {
+        dialog.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR).map_err(|error| format!("无法设置文件夹选择窗口：{error}"))?;
+        dialog.SetTitle(w!("选择 WindowAnchor 数据与日志的保存位置")).map_err(|error| format!("无法设置文件夹选择窗口：{error}"))?;
+    }
+    let parent = app.get_webview_window("main").and_then(|window| window.hwnd().ok()).map(|handle| HWND(handle.0 as *mut std::ffi::c_void));
+    if let Err(error) = unsafe { dialog.Show(parent) } {
+        if error.code().0 == 0x800704C7u32 as i32 { return Ok(None); }
+        return Err(format!("文件夹选择没有完成：{error}"));
+    }
+    let item = unsafe { dialog.GetResult() }.map_err(|error| format!("读不到所选文件夹：{error}"))?;
+    let wide = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }.map_err(|error| format!("读不到所选文件夹：{error}"))?;
+    let text = unsafe { wide.to_string() };
+    unsafe { CoTaskMemFree(Some(wide.0 as *const std::ffi::c_void)); }
+    Ok(Some(text.map_err(|error| format!("文件夹路径无法读取：{error}"))?))
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveDataResult { pub snapshot: Snapshot, pub message: String }
+
+#[tauri::command]
+pub fn move_data_folder(path: String, shared: State<'_, Arc<Shared>>) -> Result<MoveDataResult, String> {
+    let message = store::migrate_data_dir(&path)?;
+    Ok(MoveDataResult { snapshot: snapshot(shared.inner()), message })
 }
 
 #[tauri::command]

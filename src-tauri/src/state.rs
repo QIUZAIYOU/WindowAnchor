@@ -1,4 +1,5 @@
 use crate::activity::{ActivityEvent, MAX_EVENTS};
+use crate::capture::CaptureRuntime;
 use crate::model::Config;
 use crate::store;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +24,7 @@ pub struct Shared {
     pub activity: Mutex<Vec<ActivityEvent>>,
     app: OnceLock<AppHandle>,
     pub exiting: AtomicBool,
-    pub capturing: AtomicBool,
+    pub capture: CaptureRuntime,
 }
 
 impl Shared {
@@ -33,7 +34,7 @@ impl Shared {
             activity: Mutex::new(activity),
             app: OnceLock::new(),
             exiting: AtomicBool::new(false),
-            capturing: AtomicBool::new(false),
+            capture: CaptureRuntime::new(),
         }
     }
 

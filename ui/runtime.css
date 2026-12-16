@@ -144,8 +144,36 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .help-body ul { margin: 4px 0 0; padding-left: 18px; }
 .help-body code { color: #36584A; font-family: var(--font-mono); font-size: 11px; }
 .help-foot { display: flex; justify-content: flex-end; padding: 14px 22px 18px 24px; }
-.shortcut-hint { position: fixed; z-index: 190; left: 50%; bottom: 23px; transform: translateX(-50%); padding: 10px 15px; border-radius: 10px; background: rgba(19,41,34,.94); color: #F4F9F6; font-size: 12px; box-shadow: var(--shadow-md); display: flex; align-items: center; gap: 8px; }
-.shortcut-hint .icon { width: 16px; height: 16px; color: var(--lime); }
+/* Guided capture: progress stays visible through confirmation. */
+.capture-dialog { max-height: calc(100vh - 32px); overflow-y: auto; }
+.capture-guide { width: 640px; }
+.capture-guide .capture-head { padding-bottom: 14px; }
+.capture-guide .guide-mark { background: #E8F1DF; color: #254637; box-shadow: inset 0 0 0 1px rgba(37,70,55,.12); }
+.capture-guide.is-ready .guide-mark { background: var(--lime); color: #22360E; }
+.capture-steps { display: flex; align-items: stretch; gap: 8px; list-style: none; margin: 0 24px 16px; padding: 11px 12px; border: 1px solid #DFE8DF; border-radius: 12px; background: #F5F8F2; }
+.capture-step { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; color: #788B81; }
+.capture-step-mark { width: 25px; height: 25px; flex: none; display: grid; place-items: center; border: 1px solid #CCD9CF; border-radius: 50%; color: #6B8074; font-family: var(--font-display); font-size: 12px; font-weight: 600; line-height: 1; }
+.capture-step-mark .icon { width: 14px; height: 14px; stroke-width: 2.4; }
+.capture-step strong { display: block; color: #73887C; font-size: 12px; font-weight: 600; line-height: 1.45; white-space: nowrap; }
+.capture-step div > span { display: block; margin-top: 1px; color: #8A9A91; font-size: 10px; line-height: 1.4; white-space: nowrap; }
+.capture-step-line { width: 12px; flex: none; align-self: center; height: 1px; background: #D2DDD4; }
+.capture-step.is-current strong { color: var(--ink); }
+.capture-step.is-current div > span { color: #506B5D; }
+.capture-step.is-current .capture-step-mark { border-color: var(--pine); background: var(--pine); color: var(--lime); box-shadow: 0 0 0 3px rgba(16,42,34,.08); }
+.capture-step.is-done .capture-step-mark { border-color: #D2E9A2; background: #DDF2A8; color: #233D1A; }
+.capture-step.is-done strong { color: #365847; }
+.capture-step.is-done div > span { color: #70877A; }
+.capture-guide-copy { display: flex; align-items: flex-start; gap: 12px; margin: 0 24px; padding: 17px 18px; border: 1px solid #DCE8D8; border-radius: 14px; background: #F7FAF2; transition: background 180ms ease, border-color 180ms ease; }
+.guide-status-dot { width: 8px; height: 8px; flex: none; margin-top: 6px; border-radius: 50%; background: #87A493; box-shadow: 0 0 0 4px rgba(135,164,147,.13); }
+.capture-guide-copy h3 { color: var(--ink); font-size: 15px; font-weight: 600; line-height: 1.45; letter-spacing: -.01em; }
+.capture-guide-copy p { margin-top: 4px; color: #4B6257; font-size: 12px; line-height: 1.75; }
+.capture-guide.is-ready .capture-guide-copy { background: #122C24; border-color: #122C24; }
+.capture-guide.is-ready .guide-status-dot { background: var(--lime); box-shadow: 0 0 0 4px rgba(210,243,107,.12); }
+.capture-guide.is-ready .capture-guide-copy h3 { color: #F3FAF5; }
+.capture-guide.is-ready .capture-guide-copy p { color: #B8CEC1; }
+.capture-guide-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 24px 21px; }
+.capture-guide-foot > span { color: #62796D; font-size: 11px; line-height: 1.6; }
+.capture-guide-foot .btn { flex: none; height: 34px; padding: 0 13px; font-size: 12px; }
 @media (max-width: 1160px) {
   .app { grid-template-columns: 200px minmax(0, 1fr); }
   .rules-layout { grid-template-columns: 330px minmax(0, 1fr); }
@@ -154,6 +182,32 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   .topbar { padding-left: 24px; padding-right: 24px; }
   .settings-layout { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }
+/* Configurable data location and migration confirmation. */
+.data-btn-move { background: #F0F6DA; border-color: #C5D99A; color: #2C471D; }
+.data-btn-move:hover { background: #E4F2BE; border-color: #AFCB79; }
+.storage-dialog { width: 560px; }
+.storage-icon { background: #E8F1DF; color: #254637; box-shadow: inset 0 0 0 1px rgba(37,70,55,.12); }
+.storage-move-body { padding: 0 24px 6px; }
+.storage-route { display: flex; flex-direction: column; align-items: stretch; gap: 7px; }
+.storage-location { min-width: 0; padding: 10px 12px; border: 1px solid #E0E8E1; border-radius: 11px; background: #F6F8F5; }
+.storage-location.is-new { background: #F4F8E9; border-color: #D6E3B8; }
+.storage-location-label { display: flex; align-items: center; gap: 5px; color: #5D7368; font-size: 10px; line-height: 1.4; font-weight: 600; letter-spacing: .04em; }
+.storage-location.is-new .storage-location-label { color: #405C30; }
+.storage-location-label .icon { width: 13px; height: 13px; }
+.storage-location code { display: block; margin-top: 4px; color: #274238; font-family: var(--font-mono); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; word-break: break-word; }
+.storage-route-arrow { align-self: center; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: #EDF3EA; color: #526E5D; }
+.storage-route-arrow .icon { width: 14px; height: 14px; transform: rotate(90deg); }
+.storage-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; color: #52685D; font-size: 11px; line-height: 1.75; }
+.storage-note > .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; color: #557763; }
+.storage-error { display: flex; align-items: flex-start; gap: 8px; margin-top: 11px; padding: 10px 12px; border: 1px solid #EFC4B8; border-radius: 10px; background: #FFF4EF; color: #7A3525; font-size: 11px; line-height: 1.7; overflow-wrap: anywhere; }
+.storage-error > .icon { width: 17px; height: 17px; flex: none; margin-top: 2px; }
+.storage-error strong { display: block; color: #672A1D; font-size: 12px; font-weight: 600; }
+.storage-progress { display: flex; align-items: center; gap: 8px; margin-top: 11px; padding: 10px 12px; border-radius: 10px; background: #F1F6E6; color: #385641; font-size: 11px; line-height: 1.6; }
+.storage-progress[hidden] { display: none; }
+.storage-progress .icon { width: 15px; height: 15px; flex: none; animation: storage-spin 900ms linear infinite; }
+.storage-dialog .btn:disabled { cursor: wait; }
+@keyframes storage-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .storage-progress .icon { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
 /* Production-only states not present in the static mockups. */

@@ -1,0 +1,28 @@
+/* Small always-on-top prompt shown over the active target. */
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
+body { font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif; -webkit-user-select: none; user-select: none; }
+button { font: inherit; }
+
+.capture-float {
+  width: 100%; height: 100%; display: flex; align-items: center; gap: 4px; padding: 12px;
+  border-radius: 16px; background: #102A22; border: 1px solid rgba(210, 243, 107, .28);
+  box-shadow: 0 5px 12px rgba(4, 20, 15, .42), inset 0 1px 0 rgba(255, 255, 255, .06);
+  animation: float-in 150ms ease-out;
+}
+@keyframes float-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+ .float-record {
+  flex: 1; min-width: 0; height: 40px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 0; border-radius: 11px; background: #D2F36B; color: #182A13; font-size: 13px; line-height: 1; font-weight: 700; white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 1px 2px rgba(4, 20, 15, .3); transition: background 120ms ease, transform 80ms ease;
+}
+ .float-record svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.float-record:hover { background: #E0FA86; }
+.float-record:active { transform: translateY(1px); background: #C3E45D; }
+.float-cancel { width: 32px; height: 40px; padding: 0; flex: none; display: inline-grid; place-items: center; border: 0; border-radius: 11px; background: transparent; color: #9DB8AC; transition: background 120ms ease, color 120ms ease; }
+.float-cancel svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
+.float-cancel:hover { background: rgba(255, 255, 255, .09); color: #F2F8F5; }
+.float-record:focus-visible, .float-cancel:focus-visible { outline: 2px solid #D2F36B; outline-offset: -2px; }
+.float-record:disabled { opacity: .68; cursor: progress; }
+.capture-float.is-error { border-color: rgba(241, 157, 126, .52); }
+.capture-float.is-error .float-record { background: #FFE0D1; color: #6F2D1D; }

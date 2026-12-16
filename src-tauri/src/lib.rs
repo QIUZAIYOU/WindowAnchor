@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod autostart;
+pub mod capture;
 pub mod commands;
 pub mod model;
 pub mod platform;
@@ -46,6 +47,8 @@ pub fn run() {
             commands::set_rule_enabled,
             commands::delete_rule,
             commands::begin_capture,
+            commands::cancel_capture,
+            commands::record_active_target,
             commands::set_paused,
             commands::set_autostart,
             commands::set_close_to_tray,
@@ -54,16 +57,19 @@ pub fn run() {
             commands::open_data_folder,
             commands::open_log_file,
             commands::copy_path,
+            commands::choose_data_folder,
+            commands::move_data_folder,
             updater::get_update_state,
             updater::check_for_update,
             updater::install_update,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            app.manage(updater::UpdateRuntime::new(&app.package_info().version.to_string()));
             builder_shared.attach(handle.clone());
+            if let Err(error) = capture::ensure_overlay(&handle) { store::log_line(&error); }
             let tray_state = tray::build(app, builder_shared.clone())?;
             app.manage(tray_state);
-            app.manage(updater::UpdateRuntime::new(&app.package_info().version.to_string()));
             watcher::spawn(builder_shared.clone());
             if let Some(window) = app.get_webview_window("main") {
                 if !background {
@@ -78,6 +84,7 @@ pub fn run() {
                 return;
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
+                capture::cancel(window.app_handle(), &close_shared);
                 if close_shared.is_exiting() {
                     return;
                 }

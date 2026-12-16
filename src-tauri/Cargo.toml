@@ -1,6 +1,6 @@
 [package]
 name = "window_anchor"
-version = "1.0.7"
+version = "1.1.0"
 edition = "2021"
 description = "把常用的窗口放回熟悉的位置"
 authors = ["QIUZAIYOU"]
@@ -26,6 +26,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 winreg = "0.56"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

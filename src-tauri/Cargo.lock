@@ -4751,7 +4751,7 @@ dependencies = [
 
 [[package]]
 name = "window_anchor"
-version = "1.0.7"
+version = "1.1.0"
 dependencies = [
  "reqwest",
  "serde",
@@ -4761,6 +4761,7 @@ dependencies = [
  "tauri-plugin-clipboard-manager",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "windows",
  "windows-sys 0.59.0",
  "winreg",
 ]
