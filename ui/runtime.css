@@ -45,6 +45,12 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .layout-map .win.is-ghost { color: #D3E3DB; background: rgba(224,236,229,.08); }
 .topology-world .win .win-tag { max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topology-world .win.is-ghost { border-radius: 7px; padding: 10px 12px; gap: 3px; }
+.topology-world .win.is-compact { padding: 3px 4px; gap: 0; }
+.topology-world .win.is-compact .win-size, .topology-world .win.is-compact .win-tag { display: none; }
+.topology-world .win.is-compact .win-monogram { width: 16px; height: 16px; border-radius: 4px; font-size: 10px; }
+.topology-world .win.is-compact .win-name { font-size: 11px; line-height: 1.1; }
+.topology-world .win.is-tiny { padding: 0; }
+.topology-world .win.is-tiny .win-top { display: none; }
 .topology-world .disp-label { max-width: 380px; }
 .display-page { overflow-y: auto; }
 .display-cards { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
