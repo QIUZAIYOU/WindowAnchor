@@ -74,8 +74,30 @@ ${StrLoc}
 Var PassiveMode
 Var UpdateMode
 Var NoShortcutMode
-Var WixMode
 Var OldMainBinaryName
+Var AppStartMenuFolder
+Var WaInstalledVersion
+Var WaReadyTitle
+Var WaReadyText
+Var WaFinishTitle
+Var WaFinishText
+Var WaNextLabel
+Var WaCanInstall
+Var WaCloseDetail
+Var WaStageDir
+Var WaBackupDir
+Var WaMovedExe
+Var WaMovedUninstaller
+Var WaPlacedExe
+Var WaPlacedUninstaller
+Var WaFailureDetail
+Var WaRecoveryFailed
+Var WaInstallDisplay
+Var WaUiFont
+Var WaUiTitleFont
+Var WaUiHeaderFont
+Var WaRegisteredDir
+Var WaPreviousInstallDir
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -102,14 +124,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   !uninstfinalize '${UNINSTALLERSIGNCOMMAND}'
 !endif
 
-; Handle install mode, `perUser`, `perMachine` or `both`
-!if "${INSTALLMODE}" == "perMachine"
-  RequestExecutionLevel admin
-!endif
-
-!if "${INSTALLMODE}" == "currentUser"
-  RequestExecutionLevel user
-!endif
+; WindowAnchor runs elevated. A limited installer cannot reliably close an elevated
+; tray instance or replace its files. Keep the user's install path, but elevate setup.
+RequestExecutionLevel admin
 
 !if "${INSTALLMODE}" == "both"
   !define MULTIUSER_MUI
@@ -165,281 +182,39 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_LANGDLL_REGISTRY_KEY "${MANUPRODUCTKEY}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
+; Calm Instrument palette for the native wizard chrome.
+!define MUI_BGCOLOR "EDF1ED"
+!define MUI_TEXTCOLOR "14231F"
+
 ; Installer pages, must be ordered as they appear
-; 1. Welcome Page
+; 4. One ready page for install, update and repair. No uninstall or path choices.
+!define MUI_WELCOMEPAGE_TITLE "$WaReadyTitle"
+!define MUI_WELCOMEPAGE_TEXT "$WaReadyText"
+!define MUI_WELCOMEPAGE_TITLE_3LINES
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW WaWelcomeShow
 !insertmacro MUI_PAGE_WELCOME
 
-; 2. License Page (if defined)
-!if "${LICENSE}" != ""
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-  !insertmacro MUI_PAGE_LICENSE "${LICENSE}"
-!endif
-
-; 3. Install mode (if it is set to `both`)
-!if "${INSTALLMODE}" == "both"
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-  !insertmacro MULTIUSER_PAGE_INSTALLMODE
-!endif
-
-; 4. Custom page to ask user if he wants to reinstall/uninstall
-;    only if a previous installation was detected
-Var ReinstallPageCheck
-Page custom PageReinstall PageLeaveReinstall
-
-; Find a previous WiX installation and set $R6 to its uninstall registry key, or to "" if none.
-;
-; A WiX installer stores the installation info in registry
-; using a UUID and so we have to loop through all keys under
-; `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
-; and check if `DisplayName` and `Publisher` keys match ${PRODUCTNAME} and ${MANUFACTURER}
-;
-; This has a potential issue that there maybe another installation that matches
-; our ${PRODUCTNAME} and ${MANUFACTURER} but wasn't installed by our WiX installer,
-; however, this should be fine since the user will have to confirm the uninstallation
-; and they can chose to abort it if doesn't make sense.
-Function FindWixInstall
-  StrCpy $R6 ""
-  StrCpy $0 0
-  wix_loop:
-    EnumRegKey $1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" $0
-    StrCmp $1 "" wix_loop_done ; Exit loop if there is no more keys to loop on
-    IntOp $0 $0 + 1
-    ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
-    ReadRegStr $R1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "Publisher"
-    StrCmp "$R0$R1" "${PRODUCTNAME}${MANUFACTURER}" 0 wix_loop
-    ReadRegStr $R0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "UninstallString"
-    ${StrCase} $R1 $R0 "L"
-    ${StrLoc} $R0 $R1 "msiexec" ">"
-    StrCmp $R0 0 0 wix_loop_done
-    StrCpy $R6 "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1"
-  wix_loop_done:
-FunctionEnd
-
-Function PageReinstall
-  ; Uninstall previous WiX installation if exists.
-  Call FindWixInstall
-  ${If} $R6 != ""
-    StrCpy $WixMode 1
-    Goto compare_version
-  ${EndIf}
-
-  ; Check if there is an existing installation, if not, abort the reinstall page
-  ReadRegStr $R0 SHCTX "${UNINSTKEY}" ""
-  ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-  ${IfThen} "$R0$R1" == "" ${|} Abort ${|}
-
-  ; Compare this installar version with the existing installation
-  ; and modify the messages presented to the user accordingly
-  compare_version:
-  StrCpy $R4 "$(older)"
-  ${If} $WixMode = 1
-    ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
-  ${Else}
-    ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
-  ${EndIf}
-  ${IfThen} $R0 == "" ${|} StrCpy $R4 "$(unknown)" ${|}
-
-  nsis_tauri_utils::SemverCompare "${VERSION}" $R0
-  Pop $R0
-
-  ; Read the install choice header through $R5 so a custom language file that only
-  ; defines the misspelled `choowHowToInstall` still shows its own text
-  ; TODO: remove the `choowHowToInstall` fallback in a future major version
-  StrCpy $R5 "$(chooseHowToInstall)"
-  ${IfThen} $R5 == "" ${|} StrCpy $R5 "$(choowHowToInstall)" ${|}
-
-  ; Reinstalling the same version
-  ${If} $R0 = 0
-    StrCpy $R1 "$(alreadyInstalledLong)"
-    StrCpy $R2 "$(addOrReinstall)"
-    StrCpy $R3 "$(uninstallApp)"
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$(chooseMaintenanceOption)"
-  ; Upgrading
-  ${ElseIf} $R0 = 1
-    StrCpy $R1 "$(olderOrUnknownVersionInstalled)"
-    StrCpy $R2 "$(uninstallBeforeInstalling)"
-    StrCpy $R3 "$(dontUninstall)"
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$R5"
-  ; Downgrading
-  ${ElseIf} $R0 = -1
-    StrCpy $R1 "$(newerVersionInstalled)"
-    StrCpy $R2 "$(uninstallBeforeInstalling)"
-    !if "${ALLOWDOWNGRADES}" == "true"
-      StrCpy $R3 "$(dontUninstall)"
-    !else
-      StrCpy $R3 "$(dontUninstallDowngrade)"
-    !endif
-    !insertmacro MUI_HEADER_TEXT "$(alreadyInstalled)" "$R5"
-  ${Else}
-    Abort
-  ${EndIf}
-
-  ; Skip showing the page if passive
-  ;
-  ; Note that we don't call this earlier at the beginning
-  ; of this function because we need to populate some variables
-  ; related to current installed version if detected and whether
-  ; we are downgrading or not.
-  ${If} $PassiveMode = 1
-    Call PageLeaveReinstall
-  ${Else}
-    nsDialogs::Create 1018
-    Pop $R4
-    ${IfThen} $(^RTL) = 1 ${|} nsDialogs::SetRTL $(^RTL) ${|}
-
-    ${NSD_CreateLabel} 0 0 100% 24u $R1
-    Pop $R1
-
-    ${NSD_CreateRadioButton} 30u 50u -30u 8u $R2
-    Pop $R2
-    ${NSD_OnClick} $R2 PageReinstallUpdateSelection
-
-    ${NSD_CreateRadioButton} 30u 70u -30u 8u $R3
-    Pop $R3
-    ; Disable this radio button if downgrading and downgrades are disabled
-    !if "${ALLOWDOWNGRADES}" == "false"
-      ${IfThen} $R0 = -1 ${|} EnableWindow $R3 0 ${|}
-    !endif
-    ${NSD_OnClick} $R3 PageReinstallUpdateSelection
-
-    ; Check the first radio button if this the first time
-    ; we enter this page or if the second button wasn't
-    ; selected the last time we were on this page
-    ${If} $ReinstallPageCheck <> 2
-      SendMessage $R2 ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${Else}
-      SendMessage $R3 ${BM_SETCHECK} ${BST_CHECKED} 0
-    ${EndIf}
-
-    ${NSD_SetFocus} $R2
-    nsDialogs::Show
-  ${EndIf}
-FunctionEnd
-Function PageReinstallUpdateSelection
-  ${NSD_GetState} $R2 $R1
-  ${If} $R1 == ${BST_CHECKED}
-    StrCpy $ReinstallPageCheck 1
-  ${Else}
-    StrCpy $ReinstallPageCheck 2
-  ${EndIf}
-FunctionEnd
-Function PageLeaveReinstall
-  ${NSD_GetState} $R2 $R1
-
-  ; If migrating from Wix, always uninstall
-  ${If} $WixMode = 1
-    Goto reinst_uninstall
-  ${EndIf}
-
-  ; In update mode, always proceeds without uninstalling
-  ${If} $UpdateMode = 1
-    Goto reinst_done
-  ${EndIf}
-
-  ; $R0 holds whether same(0)/upgrading(1)/downgrading(-1) version
-  ; $R1 holds the radio buttons state:
-  ;   1 => first choice was selected
-  ;   0 => second choice was selected
-  ${If} $R0 = 0 ; Same version, proceed
-    ${If} $R1 = 1              ; User chose to add/reinstall
-      Goto reinst_done
-    ${Else}                    ; User chose to uninstall
-      Goto reinst_uninstall
-    ${EndIf}
-  ${ElseIf} $R0 = 1 ; Upgrading
-    ${If} $R1 = 1              ; User chose to uninstall
-      Goto reinst_uninstall
-    ${Else}
-      Goto reinst_done         ; User chose NOT to uninstall
-    ${EndIf}
-  ${ElseIf} $R0 = -1 ; Downgrading
-    ${If} $R1 = 1              ; User chose to uninstall
-      Goto reinst_uninstall
-    ${Else}
-      Goto reinst_done         ; User chose NOT to uninstall
-    ${EndIf}
-  ${EndIf}
-
-  reinst_uninstall:
-    HideWindow
-    ClearErrors
-
-    ${If} $WixMode = 1
-      ReadRegStr $R1 HKLM "$R6" "UninstallString"
-      ExecWait '$R1' $0
-    ${Else}
-      ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
-      ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ${IfThen} $UpdateMode = 1 ${|} StrCpy $R1 "$R1 /UPDATE" ${|} ; append /UPDATE
-      ${IfThen} $PassiveMode = 1 ${|} StrCpy $R1 "$R1 /P" ${|} ; append /P
-      StrCpy $R1 "$R1 _?=$4" ; append uninstall directory
-      ExecWait '$R1' $0
-    ${EndIf}
-
-    BringToFront
-
-    ${IfThen} ${Errors} ${|} StrCpy $0 2 ${|} ; ExecWait failed, set fake exit code
-
-    ${If} $0 <> 0
-    ${OrIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-      ; User cancelled wix uninstaller? return to select un/reinstall page
-      ${If} $WixMode = 1
-      ${AndIf} $0 = 1602
-        Abort
-      ${EndIf}
-
-      ; User cancelled NSIS uninstaller? return to select un/reinstall page
-      ${If} $0 = 1
-        Abort
-      ${EndIf}
-
-      ; Other errors? show generic error message and return to select un/reinstall page
-      MessageBox MB_ICONEXCLAMATION "$(unableToUninstall)"
-      Abort
-    ${EndIf}
-
-    ; The NSIS uninstaller was run in place (`_?=`), so it cannot delete itself
-    ; and the install directory, clean them up here once the uninstall succeeded
-    ; https://nsis.sourceforge.io/Docs/Chapter3.html#:~:text=path%20contains%20spaces.-,3.2.3%20Examples,-installer.exe%20/NCRC
-    ${If} $WixMode = 0
-    ${AndIf} $4 != ""
-      Delete "$4\uninstall.exe"
-      RMDir "$4"
-    ${EndIf}
-  reinst_done:
-FunctionEnd
-
-; 5. Choose install directory page
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-!insertmacro MUI_PAGE_DIRECTORY
-
-; 6. Start menu shortcut page
-Var AppStartMenuFolder
-!if "${STARTMENUFOLDER}" != ""
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-  !define MUI_STARTMENUPAGE_DEFAULTFOLDER "${STARTMENUFOLDER}"
-!else
-  !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
-!endif
-!insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
-
-; 7. Installation page
+; 5. The reliable NSIS extraction page stays responsible for the real install.
+!define MUI_PAGE_HEADER_TEXT "正在安装 WindowAnchor"
+!define MUI_PAGE_HEADER_SUBTEXT "正在更新程序文件，原有规则与记录会保留。"
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW WaInstFilesShow
+!define MUI_INSTFILESPAGE_FINISHHEADER_TEXT "WindowAnchor 已准备好"
+!define MUI_INSTFILESPAGE_FINISHHEADER_SUBTEXT "程序文件和快捷方式已更新。"
 !insertmacro MUI_PAGE_INSTFILES
 
-; 8. Finish page
-;
-; Don't auto jump to finish page after installation page,
-; because the installation page has useful info that can be used debug any issues with the installer.
+; 6. Finish page. Desktop shortcut is on by default; Run is on by default.
 !define MUI_FINISHPAGE_NOAUTOCLOSE
-; Use show readme button in the finish page as a button create a desktop shortcut
-!define MUI_FINISHPAGE_SHOWREADME
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(createDesktop)"
-!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
-; Show run app after installation.
+!define MUI_FINISHPAGE_TITLE "$WaFinishTitle"
+!define MUI_FINISHPAGE_TEXT "$WaFinishText"
 !define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "立即运行 WindowAnchor"
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
+!define MUI_FINISHPAGE_SHOWREADME
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "创建桌面快捷方式"
+!define MUI_FINISHPAGE_SHOWREADME_FUNCTION CreateOrUpdateDesktopShortcut
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW WaFinishShow
 !insertmacro MUI_PAGE_FINISH
 
 Function RunMainBinary
@@ -453,16 +228,9 @@ FunctionEnd
 ; 2. Uninstalling Page
 !insertmacro MUI_UNPAGE_INSTFILES
 
-;Languages
-; PageReinstall reads the misspelled `choowHowToInstall` as a fallback, and makensis warns
-; about a language string that is read but never set, so default it to an empty string for
-; every language. This runs before the language files are included, so a custom language
-; file that only defines the old spelling overrides the default and the fallback shows its
-; text. `0` as the language id means the language inserted right above.
-; TODO: remove the `choowHowToInstall` fallback in a future major version
+; Languages
 {{#each languages}}
 !insertmacro MUI_LANGUAGE "{{this}}"
-LangString choowHowToInstall 0 ""
 {{/each}}
 !insertmacro MUI_RESERVEFILE_LANGDLL
 {{#each language_files}}
@@ -474,80 +242,113 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
   ${EndIf}
-
   ${GetOptions} $CMDLINE "/NS" $NoShortcutMode
   ${IfNot} ${Errors}
     StrCpy $NoShortcutMode 1
   ${EndIf}
-
   ${GetOptions} $CMDLINE "/UPDATE" $UpdateMode
   ${IfNot} ${Errors}
     StrCpy $UpdateMode 1
   ${EndIf}
 
-  !if "${DISPLAYLANGUAGESELECTOR}" == "true"
-    !insertmacro MUI_LANGDLL_DISPLAY
-  !endif
-
   !insertmacro SetContext
-
-  ${If} $INSTDIR == "${PLACEHOLDER_INSTALL_DIR}"
-    ; Set default install location
-    !if "${INSTALLMODE}" == "perMachine"
-      ${If} ${RunningX64}
-        !if "${ARCH}" == "x64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
-        !else if "${ARCH}" == "arm64"
-          StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
-        !else
-          StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
-        !endif
-      ${Else}
-        StrCpy $INSTDIR "$PROGRAMFILES\${PRODUCTNAME}"
-      ${EndIf}
-    !else if "${INSTALLMODE}" == "currentUser"
-      StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
-    !endif
-
-    Call RestorePreviousInstallLocation
+  ; New default is D:\QIAN\WindowAnchor. A legacy default install is moved there on update.
+  !if "${INSTALLMODE}" == "currentUser"
+    StrCpy $INSTDIR "D:\QIAN\WindowAnchor"
+  !endif
+  ReadRegStr $WaRegisteredDir SHCTX "${MANUPRODUCTKEY}" ""
+  StrCpy $WaPreviousInstallDir ""
+  ${If} $WaRegisteredDir != ""
+  ${AndIf} $WaRegisteredDir != $INSTDIR
+    StrCpy $WaPreviousInstallDir $WaRegisteredDir
   ${EndIf}
-
-
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_INIT
   !endif
 
-  ; Abort downgrades if they are disabled, in the modes that skip the reinstall page choice:
-  ; silent, passive and update
-  !if "${ALLOWDOWNGRADES}" == "false"
-  ${If} ${Silent}
-  ${OrIf} $PassiveMode = 1
-  ${OrIf} $UpdateMode = 1
-    ; Compare with the same installation the reinstall page would: a WiX one first
-    Call FindWixInstall
-    ${If} $R6 != ""
-      ReadRegStr $R0 HKLM "$R6" "DisplayVersion"
-    ${Else}
-      ReadRegStr $R0 SHCTX "${UNINSTKEY}" "DisplayVersion"
-    ${EndIf}
-    nsis_tauri_utils::SemverCompare "${VERSION}" $R0
+  ; Keep long custom paths readable in the native header.
+  StrCpy $WaInstallDisplay "$INSTDIR"
+  StrLen $R1 "$INSTDIR"
+  ${If} $R1 > 44
+    IntOp $R1 $R1 - 40
+    StrCpy $R3 "$INSTDIR" 40 $R1
+    StrCpy $WaInstallDisplay "…$R3"
+  ${EndIf}
+
+  StrCpy $WaStageDir "$INSTDIR\.windowanchor-setup"
+  StrCpy $WaBackupDir "$INSTDIR\.windowanchor-previous"
+  StrCpy $WaCanInstall 1
+  StrCpy $WaInstalledVersion ""
+  ReadRegStr $WaInstalledVersion SHCTX "${UNINSTKEY}" "DisplayVersion"
+
+  ${If} $WaInstalledVersion == ""
+    StrCpy $WaReadyTitle "安装 WindowAnchor"
+    StrCpy $WaNextLabel "安装"
+    StrCpy $WaFinishTitle "WindowAnchor 已安装完成。"
+    StrCpy $WaReadyText "欢迎使用 WindowAnchor。它会把常用的窗口放回熟悉的屏幕、位置和大小。$\r$\n$\r$\n即将安装 v${VERSION}$\r$\n安装位置：$WaInstallDisplay$\r$\n$\r$\n窗口规则、运行记录和日志会保留。"
+    StrCpy $WaFinishText "WindowAnchor v${VERSION} 已安装到：$WaInstallDisplay$\r$\n$\r$\n规则、运行记录和日志会保留在原处。"
+  ${Else}
+    nsis_tauri_utils::SemverCompare "${VERSION}" "$WaInstalledVersion"
     Pop $R0
-    ; If downgrading
     ${If} $R0 = -1
-      ${If} ${Silent}
-        System::Call 'kernel32::AttachConsole(i -1)i.r0'
-        ${If} $0 <> 0
-          System::Call 'kernel32::GetStdHandle(i -11)i.r0'
-          System::call 'kernel32::SetConsoleTextAttribute(i r0, i 0x0004)' ; set red color
-          FileWrite $0 "$(silentDowngrades)"
-        ${EndIf}
-      ${Else}
-        MessageBox MB_ICONSTOP "$(silentDowngrades)"
-      ${EndIf}
-      Abort
+      StrCpy $WaCanInstall 0
+      StrCpy $WaReadyTitle "已有更新的版本。"
+      StrCpy $WaNextLabel "安装"
+      StrCpy $WaReadyText "这台电脑已安装 v$WaInstalledVersion，比此安装程序提供的 v${VERSION} 更新。$\r$\n$\r$\n为避免降级，安装已暂停。现有程序没有任何改动，也不需要卸载。$\r$\n$\r$\n安装位置：$WaInstallDisplay"
+    ${ElseIf} $R0 = 0
+      StrCpy $WaReadyTitle "准备好修复安装了。"
+      StrCpy $WaNextLabel "修复安装"
+      StrCpy $WaFinishTitle "修复安装已完成。"
+      StrCpy $WaReadyText "已安装 v$WaInstalledVersion，将按原样重新覆盖一次。$\r$\n$\r$\n安装位置：$WaInstallDisplay$\r$\n$\r$\n不需要先卸载。如果 WindowAnchor 正在运行，安装时会自动关闭它。$\r$\n$\r$\n规则、运行记录和日志会保留。"
+      StrCpy $WaFinishText "WindowAnchor v${VERSION} 已修复，程序文件已替换。$\r$\n$\r$\n规则、运行记录和日志都保留在原处。"
+    ${Else}
+      StrCpy $WaReadyTitle "准备好更新了。"
+      StrCpy $WaNextLabel "覆盖更新"
+      StrCpy $WaFinishTitle "已更新到 v${VERSION}。"
+      StrCpy $WaReadyText "已安装 v$WaInstalledVersion，将更新到 v${VERSION}。$\r$\n$\r$\n安装位置：$WaInstallDisplay$\r$\n$\r$\n新版本会在原位置覆盖，无需先卸载。如果 WindowAnchor 正在运行，安装时会自动关闭它。$\r$\n$\r$\n规则、运行记录和日志会保留。"
+      StrCpy $WaFinishText "WindowAnchor 已从 v$WaInstalledVersion 更新到 v${VERSION}。$\r$\n$\r$\n你的规则、运行记录和日志都还在原来的位置。"
     ${EndIf}
   ${EndIf}
-  !endif
+
+  ; No downgrade through silent, passive, or /UPDATE installs either.
+  ${If} $WaCanInstall <> 1
+  ${AndIf} ${Silent}
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function WaWelcomeShow
+  ; MUI's labels are native STATIC controls; give them the app typeface explicitly.
+  CreateFont $WaUiTitleFont "Microsoft YaHei UI" "15" "700"
+  SendMessage $mui.WelcomePage.Title ${WM_SETFONT} $WaUiTitleFont 1
+  CreateFont $WaUiFont "Microsoft YaHei UI" "10" "400"
+  SendMessage $mui.WelcomePage.Text ${WM_SETFONT} $WaUiFont 1
+  ${If} $WaCanInstall <> 1
+    GetDlgItem $0 $HWNDPARENT 1
+    EnableWindow $0 0
+  ${EndIf}
+  ${If} $WaNextLabel != ""
+    GetDlgItem $0 $HWNDPARENT 1
+    SendMessage $0 ${WM_SETTEXT} 0 "STR:$WaNextLabel"
+  ${EndIf}
+FunctionEnd
+
+Function WaInstFilesShow
+  CreateFont $WaUiHeaderFont "Microsoft YaHei UI" "12" "700"
+  SendMessage $mui.Header.Text ${WM_SETFONT} $WaUiHeaderFont 1
+  CreateFont $WaUiFont "Microsoft YaHei UI" "10" "400"
+  SendMessage $mui.Header.SubText ${WM_SETFONT} $WaUiFont 1
+  SendMessage $mui.InstFilesPage.Text ${WM_SETFONT} $WaUiFont 1
+FunctionEnd
+
+Function WaFinishShow
+  CreateFont $WaUiTitleFont "Microsoft YaHei UI" "15" "700"
+  SendMessage $mui.FinishPage.Title ${WM_SETFONT} $WaUiTitleFont 1
+  CreateFont $WaUiFont "Microsoft YaHei UI" "10" "400"
+  SendMessage $mui.FinishPage.Text ${WM_SETFONT} $WaUiFont 1
+  SendMessage $mui.FinishPage.Run ${WM_SETFONT} $WaUiFont 1
+  SendMessage $mui.FinishPage.ShowReadme ${WM_SETFONT} $WaUiFont 1
 FunctionEnd
 
 Section WebView2
@@ -642,30 +443,201 @@ Section WebView2
   ${EndIf}
 SectionEnd
 
+Function WaCloseInstalledApp
+  ; Restart Manager targets only processes holding this exact executable. Force means no prompt.
+  StrCpy $R8 "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${If} $WaPreviousInstallDir != ""
+  ${AndIf} ${FileExists} "$WaPreviousInstallDir\${MAINBINARYNAME}.exe"
+    StrCpy $R8 "$WaPreviousInstallDir\${MAINBINARYNAME}.exe"
+  ${EndIf}
+  ${If} ${FileExists} "$R8"
+    !insertmacro RestartManager_ShutdownFile "$R8" $R9
+    StrCpy $WaCloseDetail "$R9"
+    Sleep 450
+  ${Else}
+    StrCpy $WaCloseDetail "not-installed"
+  ${EndIf}
+FunctionEnd
+
+Function un.WaCloseInstalledApp
+  !insertmacro RestartManager_ShutdownFile "$INSTDIR\${MAINBINARYNAME}.exe" $R9
+  Sleep 450
+FunctionEnd
+
+Function WaWriteDiagnostics
+  StrCpy $R8 "$LOCALAPPDATA\WindowAnchor-Setup"
+  ClearErrors
+  CreateDirectory "$R8"
+  FileOpen $R7 "$R8\installer-diagnostics.log" a
+  ${If} $R7 != ""
+    FileWrite $R7 "---- WindowAnchor ${VERSION} ----$\r$\n"
+    FileWrite $R7 "$WaFailureDetail$\r$\n"
+    FileWrite $R7 "source=$EXEPATH$\r$\n"
+    FileWrite $R7 "target=$INSTDIR$\r$\n"
+    FileClose $R7
+  ${EndIf}
+FunctionEnd
+
+Function WaRollbackInstall
+  StrCpy $WaRecoveryFailed 0
+  ${If} $WaPlacedUninstaller = 1
+    Delete "$INSTDIR\uninstall.exe"
+    StrCpy $WaPlacedUninstaller 0
+  ${EndIf}
+  ${If} $WaPlacedExe = 1
+    Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $WaPlacedExe 0
+  ${EndIf}
+  ${If} $WaMovedUninstaller = 1
+    Sleep 150
+    ClearErrors
+    Rename "$WaBackupDir\uninstall.exe" "$INSTDIR\uninstall.exe"
+    ${IfNot} ${Errors}
+      StrCpy $WaMovedUninstaller 0
+    ${Else}
+      StrCpy $WaRecoveryFailed 1
+    ${EndIf}
+  ${EndIf}
+  ${If} $WaMovedExe = 1
+    Sleep 150
+    ClearErrors
+    Rename "$WaBackupDir\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${IfNot} ${Errors}
+      StrCpy $WaMovedExe 0
+    ${Else}
+      StrCpy $WaRecoveryFailed 1
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Section Install
-  SetOutPath $INSTDIR
+  StrCpy $WaFailureDetail ""
+  StrCpy $WaMovedExe 0
+  StrCpy $WaMovedUninstaller 0
+  StrCpy $WaPlacedExe 0
+  StrCpy $WaPlacedUninstaller 0
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ClearErrors
+  CreateDirectory "$INSTDIR"
+  ${If} ${Errors}
+    StrCpy $WaFailureDetail "prepare: cannot create install directory ($INSTDIR)"
+    Call WaWriteDiagnostics
+    MessageBox MB_ICONSTOP|MB_OK "安装没有开始。无法访问安装位置：$WaInstallDisplay$\r$\n$\r$\n现有安装没有被改动。"
+    SetErrorLevel 2
+    Quit
+  ${EndIf}
 
-  ; Copy main executable
+  ; A previous interrupted transaction must restore the old executable before any cleanup.
+  ${If} ${FileExists} "$WaBackupDir\${MAINBINARYNAME}.exe"
+  ${AndIfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    Rename "$WaBackupDir\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${If} ${FileExists} "$WaBackupDir\uninstall.exe"
+      Rename "$WaBackupDir\uninstall.exe" "$INSTDIR\uninstall.exe"
+    ${EndIf}
+  ${EndIf}
+  RMDir /r "$WaBackupDir"
+  RMDir /r "$WaStageDir"
+
+retry_install_close:
+  DetailPrint "正在检查 WindowAnchor 的运行状态…"
+  Call WaCloseInstalledApp
+
+  DetailPrint "正在准备新版程序文件…"
+  ClearErrors
+  CreateDirectory "$WaStageDir"
+  ${If} ${Errors}
+    Goto wa_stage_failed
+  ${EndIf}
+  SetOutPath "$WaStageDir"
+  ClearErrors
   File "${MAINBINARYSRCPATH}"
-
-  ; Copy resources
+  ${If} ${Errors}
+    Goto wa_stage_failed
+  ${EndIf}
   {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
+    CreateDirectory "$WaStageDir\{{this}}"
   {{/each}}
   {{#each resources}}
     File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
   {{/each}}
-
-  ; Copy external binaries
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
+  ClearErrors
+  WriteUninstaller "$WaStageDir\uninstall.exe"
+  ${If} ${Errors}
+    Goto wa_stage_failed
+  ${EndIf}
+  ${IfNot} ${FileExists} "$WaStageDir\${MAINBINARYNAME}.exe"
+    Goto wa_stage_failed
+  ${EndIf}
+
+  DetailPrint "正在保留旧版本以便回滚…"
+  ClearErrors
+  CreateDirectory "$WaBackupDir"
+  ${If} ${Errors}
+    Goto wa_stage_failed
+  ${EndIf}
+
+  ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    StrCpy $R6 0
+    wa_wait_old_exe:
+      ClearErrors
+      Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$WaBackupDir\${MAINBINARYNAME}.exe"
+      ${IfNot} ${Errors}
+        StrCpy $WaMovedExe 1
+        Goto wa_old_exe_moved
+      ${EndIf}
+      IntOp $R6 $R6 + 1
+      ${If} $R6 < 8
+        Sleep 300
+        Goto wa_wait_old_exe
+      ${EndIf}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "无法关闭或替换正在运行的 WindowAnchor。$\r$\n$\r$\n请先从系统托盘退出旧版本，再点“重试”。旧版程序还没有被改动。" IDRETRY wa_retry_locked IDCANCEL wa_user_cancelled
+      Goto wa_user_cancelled
+    wa_old_exe_moved:
+  ${EndIf}
+
+  ${If} ${FileExists} "$INSTDIR\uninstall.exe"
+    ClearErrors
+    Rename "$INSTDIR\uninstall.exe" "$WaBackupDir\uninstall.exe"
+    ${If} ${Errors}
+      Call WaRollbackInstall
+      StrCpy $WaFailureDetail "backup: uninstaller locked; restart manager code=$WaCloseDetail; recoveryFailed=$WaRecoveryFailed"
+      Call WaWriteDiagnostics
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "旧的卸载程序正在被占用。旧版本已保留，可以稍后重试。$\r$\n$\r$\n如果问题持续，请重启 Windows 再运行安装程序。" IDRETRY wa_retry_locked IDCANCEL wa_user_cancelled
+      Goto wa_user_cancelled
+    ${EndIf}
+    StrCpy $WaMovedUninstaller 1
+  ${EndIf}
+
+  DetailPrint "正在替换新版程序文件…"
+  ClearErrors
+  Rename "$WaStageDir\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${If} ${Errors}
+    StrCpy $WaFailureDetail "promote-exe: restart manager code=$WaCloseDetail"
+    Goto wa_replace_failed
+  ${EndIf}
+  StrCpy $WaPlacedExe 1
+  ClearErrors
+  Rename "$WaStageDir\uninstall.exe" "$INSTDIR\uninstall.exe"
+  ${If} ${Errors}
+    StrCpy $WaFailureDetail "promote-uninstaller: restart manager code=$WaCloseDetail"
+    Goto wa_replace_failed
+  ${EndIf}
+  StrCpy $WaPlacedUninstaller 1
+
+  ; New binaries are in place. Old binaries are no longer needed.
+  Delete "$WaBackupDir\${MAINBINARYNAME}.exe"
+  Delete "$WaBackupDir\uninstall.exe"
+  ; Leave staging before removing it: Windows keeps a process cwd open.
+  SetOutPath "$INSTDIR"
+  RMDir "$WaBackupDir"
+  RMDir "$WaStageDir"
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
@@ -682,15 +654,10 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
 
-  ; Create uninstaller
-  WriteUninstaller "$INSTDIR\uninstall.exe"
-
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
 
   !if "${INSTALLMODE}" == "both"
-    ; Save install mode to be selected by default for the next installation such as updating
-    ; or when uninstalling
     WriteRegStr SHCTX "${UNINSTKEY}" $MultiUser.InstallMode 1
   !endif
 
@@ -701,10 +668,7 @@ Section Install
     Delete "$INSTDIR\$OldMainBinaryName"
   ${EndIf}
 
-  ; Save current MAINBINARYNAME for future updates
   WriteRegStr SHCTX "${UNINSTKEY}" "MainBinaryName" "${MAINBINARYNAME}.exe"
-
-  ; Registry information for add/remove programs
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayName" "${PRODUCTNAME}"
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayIcon" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
   WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
@@ -725,26 +689,71 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
-  ; Create start menu shortcut
-  !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
-    Call CreateOrUpdateStartMenuShortcut
-  !insertmacro MUI_STARTMENU_WRITE_END
-
-  ; Create desktop shortcut for silent and passive installers
-  ; because finish page will be skipped
+  ; Keep the existing Start menu entry and refresh desktop shortcut in silent/passive modes.
+  Call CreateOrUpdateStartMenuShortcut
   ${If} $PassiveMode = 1
   ${OrIf} ${Silent}
     Call CreateOrUpdateDesktopShortcut
+  ${EndIf}
+  Call WaSwitchDataLocation
+  ; The new copy is installed and registered; remove only the two known legacy binaries.
+  ${If} $WaPreviousInstallDir != ""
+  ${AndIf} $WaPreviousInstallDir != $INSTDIR
+    Delete "$WaPreviousInstallDir\${MAINBINARYNAME}.exe"
+    Delete "$WaPreviousInstallDir\uninstall.exe"
+    RMDir "$WaPreviousInstallDir"
+    RMDir "$LOCALAPPDATA\Programs\WindowAnchor"
   ${EndIf}
 
   !ifmacrodef NSIS_HOOK_POSTINSTALL
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
 
-  ; Auto close this page for passive mode
   ${If} $PassiveMode = 1
     SetAutoClose true
   ${EndIf}
+  Return
+
+wa_stage_failed:
+  SetOutPath "$INSTDIR"
+  StrCpy $WaFailureDetail "stage: cannot prepare new executable or uninstaller in $WaStageDir; recoveryFailed=0"
+  Call WaWriteDiagnostics
+  ${If} $WaMovedExe = 0
+    RMDir /r "$WaStageDir"
+    RMDir /r "$WaBackupDir"
+  ${EndIf}
+  MessageBox MB_ICONSTOP|MB_OK "安装没有完成。新版程序文件没能准备好，可能是磁盘空间或文件权限不足。$\r$\n$\r$\n旧版本没有被替换，仍可继续使用。诊断信息已保存到：$LOCALAPPDATA\WindowAnchor-Setup\installer-diagnostics.log"
+  SetErrorLevel 2
+  Quit
+
+wa_replace_failed:
+  Call WaRollbackInstall
+  ${If} $WaRecoveryFailed = 0
+    StrCpy $WaFailureDetail "$WaFailureDetail; old version restored; recoveryFailed=0"
+    Call WaWriteDiagnostics
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "新版程序文件没能替换成功。旧版本已经恢复，仍可继续使用。$\r$\n$\r$\n可以点“重试”再安装一次，或先取消并重新打开旧版本。" IDRETRY wa_retry_locked IDCANCEL wa_user_cancelled
+    Goto wa_retry_locked
+  ${Else}
+    StrCpy $WaFailureDetail "$WaFailureDetail; rollback FAILED; backup=$WaBackupDir"
+    Call WaWriteDiagnostics
+    MessageBox MB_ICONSTOP|MB_OK "新版程序文件没能替换成功，旧版文件也没能自动恢复。$\r$\n$\r$\n请先不要卸载，也不要删除安装目录。旧文件保留在：$WaBackupDir$\r$\n诊断信息：$LOCALAPPDATA\WindowAnchor-Setup\installer-diagnostics.log$\r$\n$\r$\n请把这两项发给维护者，以便手动恢复。"
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+
+wa_retry_locked:
+  SetOutPath "$INSTDIR"
+  RMDir /r "$WaStageDir"
+  RMDir /r "$WaBackupDir"
+  Goto retry_install_close
+
+wa_user_cancelled:
+  SetOutPath "$INSTDIR"
+  RMDir /r "$WaStageDir"
+  RMDir /r "$WaBackupDir"
+  MessageBox MB_OK|MB_ICONINFORMATION "安装已取消。旧版本没有被改动。"
+  SetErrorLevel 2
+  Quit
 SectionEnd
 
 Function .onInstSuccess
@@ -786,7 +795,8 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ; Close only instances of this installation before removing its files.
+  Call un.WaCloseInstalledApp
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
@@ -831,14 +841,7 @@ Section Uninstall
     !insertmacro DeleteAppUserModelId
 
     ; Remove start menu shortcut
-    !insertmacro MUI_STARTMENU_GETFOLDER Application $AppStartMenuFolder
-    !insertmacro IsShortcutTarget "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
-    Pop $0
-    ${If} $0 = 1
-      !insertmacro UnpinShortcut "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
-      Delete "$SMPROGRAMS\$AppStartMenuFolder\${PRODUCTNAME}.lnk"
-      RMDir "$SMPROGRAMS\$AppStartMenuFolder"
-    ${EndIf}
+    StrCpy $AppStartMenuFolder ""
     !insertmacro IsShortcutTarget "$SMPROGRAMS\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"
     Pop $0
     ${If} $0 = 1
@@ -893,14 +896,31 @@ Function RestorePreviousInstallLocation
     StrCpy $INSTDIR $4
 FunctionEnd
 
-Function Skip
-  Abort
+Function WaSwitchDataLocation
+  ; Keep the bootstrap anchor in LocalAppData; point the app at data beside the new installation.
+  ; Existing legacy files are copied first and left untouched, so a failed copy never loses data.
+  StrCpy $R8 "$LOCALAPPDATA\WindowAnchor"
+  StrCpy $R7 "D:\QIAN\WindowAnchor\data"
+  ClearErrors
+  CreateDirectory "$R7"
+  IfErrors wa_data_done
+  IfFileExists "$R7\config.json" wa_data_marker
+  IfFileExists "$R8\config.json" 0 wa_data_marker
+  CopyFiles /SILENT "$R8\*.*" "$R7"
+  IfErrors wa_data_done
+  IfFileExists "$R7\config.json" 0 wa_data_done
+  wa_data_marker:
+  CreateDirectory "$R8"
+  ClearErrors
+  FileOpen $R9 "$R8\storage-location.json" w
+  IfErrors wa_data_done
+  FileWrite $R9 '{"version":1,"dataDir":"D:\\QIAN\\WindowAnchor\\data"}'
+  FileWrite $R9 "$\n"
+  FileClose $R9
+  wa_data_done:
 FunctionEnd
 
 Function SkipIfPassive
-  ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
-FunctionEnd
-Function un.SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
 FunctionEnd
 
@@ -927,13 +947,9 @@ Function CreateOrUpdateStartMenuShortcut
     Return
   ${EndIf}
 
-  ; Skip creating shortcut if in update mode or no shortcut mode
-  ; but always create if migrating from wix
-  ${If} $WixMode = 0
-    ${If} $UpdateMode = 1
-    ${OrIf} $NoShortcutMode = 1
-      Return
-    ${EndIf}
+  ${If} $UpdateMode = 1
+  ${OrIf} $NoShortcutMode = 1
+    Return
   ${EndIf}
 
   !if "${STARTMENUFOLDER}" != ""
@@ -956,13 +972,9 @@ Function CreateOrUpdateDesktopShortcut
     Return
   ${EndIf}
 
-  ; Skip creating shortcut if in update mode or no shortcut mode
-  ; but always create if migrating from wix
-  ${If} $WixMode = 0
-    ${If} $UpdateMode = 1
-    ${OrIf} $NoShortcutMode = 1
-      Return
-    ${EndIf}
+  ${If} $UpdateMode = 1
+  ${OrIf} $NoShortcutMode = 1
+    Return
   ${EndIf}
 
   CreateShortcut "$DESKTOP\${PRODUCTNAME}.lnk" "$INSTDIR\${MAINBINARYNAME}.exe"

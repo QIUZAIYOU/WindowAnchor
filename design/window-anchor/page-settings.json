@@ -47,7 +47,28 @@
         "kind": "desktop",
         "size": "1280x800"
       }
+    },
+    "installer-ready.html": {
+      "original": {
+        "kind": "desktop",
+        "size": "640x440"
+      }
+    },
+    "installer-progress.html": {
+      "original": {
+        "kind": "desktop",
+        "size": "640x440"
+      }
+    },
+    "installer-finish.html": {
+      "original": {
+        "kind": "desktop",
+        "size": "640x440"
+      }
     }
   },
+  "devices": [
+    "640x440"
+  ],
   "format": "dsh-design-studio/page-settings@1"
 }

@@ -47,6 +47,7 @@ pub fn run() {
             commands::update_rule,
             commands::apply_rule_now,
             commands::get_target_status,
+            commands::get_running_programs,
             commands::save_rule_from_status,
             commands::set_rule_enabled,
             commands::delete_rule,

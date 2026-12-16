@@ -1,5 +1,5 @@
 use crate::model::{exe_display_name, exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule, SavedWindow, TargetStatus, TargetWindowState, WindowState};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{c_void, OsString};
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStringExt;
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::Devices::Display::*;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, RECT};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows_sys::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromRect, MonitorFromWindow, HDC, HMONITOR,
@@ -348,6 +349,38 @@ pub fn exe_path_of_pid(pid: u32) -> Option<String> {
 
 pub fn exe_path_of_window(hwnd: isize) -> Option<String> {
     exe_path_of_pid(window_pid(hwnd_of(hwnd)))
+}
+
+fn process_name(entry: &PROCESSENTRY32W) -> String {
+    let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
+    String::from_utf16_lossy(&entry.szExeFile[..end])
+}
+
+/// Process-level liveness for saved rules. Only an exact executable-path match counts as running;
+/// a same-named process elsewhere is ignored. A background or tray-only process still counts.
+pub fn running_executables(exes: &[String]) -> Result<Vec<String>, String> {
+    let wanted: HashSet<String> = exes.iter().map(|path| exe_key(path)).filter(|path| !path.is_empty()).collect();
+    if wanted.is_empty() { return Ok(Vec::new()); }
+    let wanted_names: HashSet<String> = wanted.iter().filter_map(|path| path.rsplit('\\').next()).map(str::to_lowercase).collect();
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE || snapshot.is_null() {
+        return Err(format!("无法读取运行中的程序：{}", std::io::Error::last_os_error()));
+    }
+    let mut entry: PROCESSENTRY32W = unsafe { zeroed() };
+    entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+    let mut found = BTreeSet::new();
+    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) };
+    while more != 0 {
+        if wanted_names.contains(&process_name(&entry).to_lowercase()) {
+            if let Some(path) = exe_path_of_pid(entry.th32ProcessID) {
+                let key = exe_key(&path);
+                if wanted.contains(&key) { found.insert(key); }
+            }
+        }
+        more = unsafe { Process32NextW(snapshot, &mut entry) };
+    }
+    unsafe { CloseHandle(snapshot); }
+    Ok(found.into_iter().collect())
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {
@@ -1148,6 +1181,17 @@ pub fn placement_matches(hwnd: isize, placement: &crate::model::Placement) -> bo
 mod tests {
     use super::*;
     use crate::model::{compute_placement, WindowState};
+
+    #[test]
+    fn running_executables_matches_live_path_and_ignores_same_named_elsewhere() {
+        let live = std::env::current_exe().unwrap();
+        let live = std::fs::canonicalize(live).unwrap().to_string_lossy().into_owned();
+        let same_name = format!(r"C:\not-this-install\{}", live.rsplit('\\').next().unwrap());
+        let found = running_executables(&[live.clone(), same_name, live.to_uppercase(), String::new()]).unwrap();
+        assert_eq!(found, vec![exe_key(&live)], "only the exact living executable, once, is running");
+        assert_eq!(running_executables(&[]).unwrap(), Vec::<String>::new());
+        assert!(!found.contains(&"c:\\not-this-install\\missing.exe".to_string()));
+    }
 
     struct TestWindow(isize);
     impl Drop for TestWindow {

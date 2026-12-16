@@ -5,6 +5,8 @@
 # Rust build trees
 /target/
 /src-tauri/target/
+/installer-ui/target/
+/installer-ui/assets/payload.exe
 
 # Local packaged outputs (published as GitHub release assets)
 /dist/

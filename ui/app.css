@@ -74,9 +74,20 @@ h1, h2, h3, p { margin: 0; }
 .rail[data-active="settings"] .rail-settings:hover { background: #214237; }
 .rail-version { font-family: var(--font-mono); font-size: 11px; letter-spacing: .01em; color: #A0B9AE; }
 
-/* Top strip (Windows controls are drawn by the workbench over the empty right area) */
-.topbar { flex: none; height: 48px; padding: 0 158px 0 30px; display: flex; align-items: center; justify-content: space-between; background: #F8FAF7; border-bottom: 1px solid rgba(20,35,31,.075); }
-.crumbs { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #52665D; white-space: nowrap; }
+/* Self-drawn title bar: the whole strip is draggable except the window controls. */
+.topbar { flex: none; height: 48px; padding: 0 0 0 30px; display: flex; align-items: center; justify-content: space-between; background: #F8FAF7; border-bottom: 1px solid rgba(20,35,31,.075); user-select: none; -webkit-user-select: none; }
+.topbar-side { align-self: stretch; display: flex; align-items: center; gap: 17px; margin-left: auto; min-width: 0; pointer-events: none; }
+.topbar-side .topmeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.window-controls { align-self: stretch; display: flex; align-items: stretch; flex: none; pointer-events: auto; }
+.window-control-btn { width: 46px; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: #42584F; display: grid; place-items: center; transition: background 120ms ease, color 120ms ease; }
+.window-control-btn svg { width: 15px; height: 15px; display: block; }
+.window-control-btn:hover { background: #E7EEE9; color: #14231F; }
+.window-control-btn:active { background: #DAE5DF; }
+.window-control-btn.is-close:hover { background: #C42B1C; color: #FFFFFF; }
+.window-control-btn.is-close:active { background: #B52618; color: #FFFFFF; }
+.window-control-btn:focus-visible { outline: 2px solid #23836E; outline-offset: -3px; border-radius: 3px; }
+.window-control-btn.is-close:focus-visible { outline-color: #A43B33; }
+.crumbs { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #52665D; white-space: nowrap; pointer-events: none; }
 .crumb-sep { color: #5C7167; font-family: var(--font-mono); font-size: 11px; }
 .crumb-current { color: var(--ink-2); font-weight: 600; }
 .topmeta { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: #52665D; white-space: nowrap; }
@@ -172,12 +183,12 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .path-dot { width: 2px; height: 2px; border-radius: 50%; background: #98A8A0; }
 .insp-controls { display: flex; align-items: center; gap: 7px; margin-left: 8px; }
 .map-area { padding: 0 22px 0 24px; flex: none; }
-.map-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; margin-bottom: 8px; }
+.map-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; max-width: 620px; margin: 0 auto 8px; }
 .map-title { display: inline-flex; align-items: center; gap: 6px; color: #344A42; font-size: 11px; font-weight: 600; }
 .map-title .icon { width: 14px; height: 14px; color: #526B60; }
 .map-status { display: inline-flex; align-items: center; gap: 4px; color: #237662; font-size: 11px; font-weight: 500; }
 .map-status .icon { width: 13px; height: 13px; }
-.layout-map { position: relative; height: 238px; border-radius: 12px; overflow: hidden; background-color: #132922; background-image: radial-gradient(circle, rgba(211,232,221,.16) 1px, transparent 1.25px); background-size: 16px 16px; background-position: 6px 6px; border: 1px solid #0C201B; box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 6px 16px rgba(16,43,36,.12); }
+.layout-map { position: relative; width: 100%; max-width: 620px; height: 238px; margin-inline: auto; border-radius: 12px; overflow: hidden; background-color: #132922; background-image: radial-gradient(circle, rgba(211,232,221,.16) 1px, transparent 1.25px); background-size: 16px 16px; background-position: 6px 6px; border: 1px solid #0C201B; box-shadow: inset 0 1px 0 rgba(255,255,255,.055), 0 6px 16px rgba(16,43,36,.12); }
 .map-caption { position: absolute; top: 12px; left: 15px; right: 15px; display: flex; justify-content: space-between; color: #87A598; font-family: var(--font-mono); font-size: 11px; line-height: 1; letter-spacing: .04em; text-transform: uppercase; }
 .map-caption .on-dark { color: #C4D8CE; font-family: var(--font-sans); font-size: 11px; letter-spacing: 0; text-transform: none; }
 .monitor { position: absolute; top: 54px; border: 1px solid rgba(202,226,214,.26); border-radius: 5px; background: rgba(212,234,223,.045); box-shadow: inset 0 0 0 1px rgba(255,255,255,.018); }

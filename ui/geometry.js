@@ -39,3 +39,36 @@ export function topologyLabelLayout(width, height, { active = false, maximized =
   const detailed = active && width >= 144 && height >= 98;
   return { density: detailed ? "full" : "summary", header: true, state: maximized, size: true, position: detailed && !maximized, tag: detailed };
 }
+
+/** Full physical screen rectangle in virtual-desktop pixels, used by the startup preview. */
+export function previewMonitorRect(monitor) {
+  const b = monitor?.bounds;
+  if (!b || ![b.left, b.top, b.right, b.bottom].every(Number.isSafeInteger) || b.right <= b.left || b.bottom <= b.top) return null;
+  return { left: b.left, top: b.top, width: b.right - b.left, height: b.bottom - b.top };
+}
+
+/**
+ * Pick at most one labelled background window per visible screen shape. The selected rule's
+ * screen is omitted because its opaque active window already owns the label there. Normal
+ * windows win over maximized backdrops; within a tier the smaller (more inset) window wins.
+ */
+export function previewLabelOwners(windows, hiddenScreen = null) {
+  const key = (b) => `${b.left}:${b.top}:${b.right}:${b.bottom}`;
+  const hidden = hiddenScreen ? key(hiddenScreen) : null;
+  const groups = new Map();
+  windows.forEach((window, index) => {
+    const screen = window?.screenBounds;
+    if (!screen || key(screen) === hidden) return;
+    const groupKey = key(screen);
+    if (!groups.has(groupKey)) groups.set(groupKey, []);
+    groups.get(groupKey).push(index);
+  });
+  const owners = new Set();
+  for (const indices of groups.values()) {
+    const normals = indices.filter((index) => !windows[index].maximized);
+    const pool = normals.length ? normals : indices;
+    pool.sort((a, b) => windows[a].area - windows[b].area || a - b);
+    owners.add(pool[0]);
+  }
+  return owners;
+}

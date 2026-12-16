@@ -304,6 +304,12 @@ pub fn get_target_status(exe: String) -> Option<crate::model::TargetStatus> {
     crate::platform::target_status(&exe)
 }
 
+/// Read-only batch liveness check for the rule list. Unknown or inaccessible processes are omitted.
+#[tauri::command]
+pub fn get_running_programs(exes: Vec<String>) -> Result<Vec<String>, String> {
+    crate::platform::running_executables(&exes)
+}
+
 #[tauri::command]
 pub fn set_rule_enabled(exe: String, enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     mutate(shared.inner(), |config| {

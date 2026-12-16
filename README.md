@@ -71,6 +71,14 @@
 
 调试或测试可用 `WINDOWANCHOR_DATA_DIR` 指向另一个目录，避免读写真实配置；它同时隔离位置标记，测试时更改保存位置也不会影响日常使用的目录。
 
+## 安装与覆盖更新
+
+运行安装程序时 Windows 会请求管理员权限，这是为了能可靠地关闭同样以管理员身份运行的旧实例并替换它的文件。已安装时，安装器从登记里恢复原安装位置；没有登记就装到 `%LOCALAPPDATA%\Programs\WindowAnchor`。新版会直接覆盖旧版，不调用旧卸载器，也不提供卸载、目录或开始菜单文件夹的选项。
+
+开始替换前，安装器用 Windows Restart Manager 关闭持有安装目录里 `WindowAnchor.exe` 的进程，包括托盘或隐藏窗口里的实例。同版覆盖按修复安装处理，机器上有更新版本时准备页会停用继续按钮。关闭失败可以重试，此时旧版本和登记都保持原样。程序替换先在安装目录的临时文件夹里准备好，再换入旧文件；失败会恢复旧版，诊断保存在 `%LOCALAPPDATA%\WindowAnchor-Setup\installer-diagnostics.log`。
+
+覆盖更新保留规则、运行记录、日志、备份与开机启动设置，也不删除已有的开始菜单或桌面快捷方式。命令行仍支持 `/S`（静默）、`/P`（被动进度）、`/UPDATE`、`/R`（结束后运行）和 `/NS`（不创建快捷方式）。
+
 ## 在线更新与隐私
 
 设置页可以手动“检查更新”，默认也允许自动检查。自动检查最多约每 24 小时一次，只在后台查询新版本，不会自动下载或安装。发现更新后先征求确认，下载与安装需要你再次点击；安装时由 Tauri Updater 校验发布签名，然后交给 NSIS 更新并重新打开 WindowAnchor。更新不会改动规则与活动。
@@ -85,7 +93,7 @@
 
 ## 从源码构建
 
-需要 Windows x64、Rust 稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用）和 Python + Pillow（只有重新生成图标时需要）。界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有 Node 构建步骤。
+需要 Windows x64、Rust 稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用）和 Python + Pillow（只有重新生成图标或安装器品牌位图时需要，运行 `python scripts/make-installer-art.py`）。界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有 Node 构建步骤。
 
 ```powershell
 # 后端单测；真实 Win32 窗口测试会短暂创建窗口
@@ -110,7 +118,7 @@ git add -A; git commit -m "release: v<版本>"; git push origin main
 .\scripts\release.ps1 -Version <版本> -BuildOnly     # 只本地构建，不打标签不上传
 ```
 
-签名密钥只放在本机 `%USERPROFILE%\.config\window-anchor\`：`updater.key`、`updater.key.pub`、`updater.password`。对应公钥写在 `src-tauri/tauri.conf.json` 的 updater 配置里。私钥和密码不在仓库、不在构建产物里；脚本不会打印它们。`scripts/nsis/` 固定了 Tauri CLI 2.12.4 的简体中文 NSIS 模板，只改了当前用户安装目录、移除了卸载时删除数据的入口，并通过 hooks 让卸载先结束托盘进程、安装后始终有桌面快捷方式。
+签名密钥只放在本机 `%USERPROFILE%\.config\window-anchor\`：`updater.key`、`updater.key.pub`、`updater.password`。对应公钥写在 `src-tauri/tauri.conf.json` 的 updater 配置里。私钥和密码不在仓库、不在构建产物里；脚本不会打印它们。`scripts/nsis/` 固定了 Tauri CLI 2.12.4 的 NSIS 模板：安装器以管理员运行，沿用当前用户的安装位置；准备页、原生进度页和完成页使用 `src-tauri/icons/installer/` 的品牌位图。模板负责精确关闭旧实例和可回滚的原地覆盖，卸载保留用户数据。
 
 ## 目录
 

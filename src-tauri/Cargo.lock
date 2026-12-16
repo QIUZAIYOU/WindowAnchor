@@ -4751,7 +4751,7 @@ dependencies = [
 
 [[package]]
 name = "window_anchor"
-version = "1.1.5"
+version = "1.2.0"
 dependencies = [
  "reqwest",
  "serde",

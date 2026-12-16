@@ -1,0 +1,8 @@
+[hidden]{display:none!important}
+button.inst-primary,button.inst-secondary{font-family:inherit;border:0;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
+.inst-brand{cursor:default}
+.error-panel{position:absolute;left:36px;right:36px;top:123px;z-index:5;padding:18px 18px 15px;border:1px solid #E5C2BB;border-radius:14px;background:#FFF8F6;color:#6E2D26;box-shadow:0 8px 24px rgba(70,30,20,.12)}
+.error-panel strong{display:block;font-size:15px;color:#7C2E25;margin-bottom:5px}
+.error-panel p{margin:0;font-size:12px;line-height:1.7}
+.error-actions{display:flex;align-items:center;gap:8px;margin-top:12px}
