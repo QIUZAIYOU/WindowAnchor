@@ -20,8 +20,16 @@ Write-Host "Version $Version matches Cargo.toml, tauri.conf.json and Cargo.lock.
 
 $notesPath = Join-Path $Root "docs/releases/v$Version.md"
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "Write release notes first: $notesPath" }
-# The updater dialog renders notes as plain text, so remove Markdown heading markers for the manifest.
-$notes = ((Get-Content -LiteralPath $notesPath -Raw).Trim() -split '\r?\n' | ForEach-Object { $_ -replace '^#{1,6}\s+', '' -replace '^-\s+', [string][char]0x2022 + ' ' }) -join "`n"
+# The updater dialog renders notes as plain text, so remove Markdown heading and list markers.
+$plainLines = [System.Collections.Generic.List[string]]::new()
+foreach ($noteLine in ((Get-Content -LiteralPath $notesPath -Raw).Trim() -split '\r?\n')) {
+    $cleanLine = $noteLine
+    if ($cleanLine -match '^#{1,6}\s+') { $cleanLine = $cleanLine -replace '^#{1,6}\s+', '' }
+    elseif ($cleanLine -match '^-\s+') { $cleanLine = [string][char]0x2022 + ' ' + ($cleanLine -replace '^-\s+', '') }
+    $plainLines.Add($cleanLine)
+}
+$notes = $plainLines -join "`n"
+if (-not $notes.Trim()) { throw 'Release notes are empty.' }
 
 & node --check ui/app.js
 if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
