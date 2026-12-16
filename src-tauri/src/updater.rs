@@ -94,6 +94,48 @@ fn remember_check(shared: &Shared, at_ms: u64) {
     }
 }
 
+const GITHUB_RELEASES_LATEST: &str = "https://api.github.com/repos/QIUZAIYOU/WindowAnchor/releases/latest";
+
+async fn github_text(response: reqwest::Response) -> Result<String, String> {
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let detail: String = text.chars().take(400).collect();
+        return Err(friendly_error(&format!("GitHub API {}: {detail}", status.as_u16())));
+    }
+    Ok(text)
+}
+
+/// GitHub does not serve asset links from private repositories to anonymous or bearer requests.
+/// With a read token, read the release and its manifest through the API, then point the updater
+/// at the API asset URL for the signed installer. The URL lives only in the in-memory Update.
+async fn check_private_release(app: &tauri::AppHandle, token: &str) -> Result<Option<Update>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .user_agent(concat!("WindowAnchor/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|e| friendly_error(&e.to_string()))?;
+    let release: serde_json::Value = serde_json::from_str(
+        &github_text(client.get(GITHUB_RELEASES_LATEST).bearer_auth(token).header("Accept", "application/vnd.github+json").header("X-GitHub-Api-Version", "2022-11-28").send().await.map_err(|e| friendly_error(&e.to_string()))?).await?,
+    ).map_err(|_| "GitHub 返回的发布信息无法解析。".to_string())?;
+    let assets = release.get("assets").and_then(|v| v.as_array()).ok_or_else(|| "GitHub 的发布信息里没有资产列表。".to_string())?;
+    let manifest_asset = assets.iter().find(|a| a.get("name").and_then(|v| v.as_str()) == Some("latest.json")).ok_or_else(|| "最新发布里没有 latest.json。".to_string())?;
+    let manifest_url = manifest_asset.get("url").and_then(|v| v.as_str()).ok_or_else(|| "latest.json 的下载地址缺失。".to_string())?;
+    let manifest_text = github_text(client.get(manifest_url).bearer_auth(token).header("Accept", "application/octet-stream").header("X-GitHub-Api-Version", "2022-11-28").send().await.map_err(|e| friendly_error(&e.to_string()))?).await?;
+    let mut manifest: serde_json::Value = serde_json::from_str(&manifest_text).map_err(|_| "更新清单不是有效的 JSON。".to_string())?;
+    let public_url = manifest.pointer("/platforms/windows-x86_64/url").and_then(|v| v.as_str()).ok_or_else(|| "更新清单缺少 Windows x64 安装包。".to_string())?;
+    let file_name = public_url.rsplit('/').next().unwrap_or(public_url);
+    let installer_asset = assets.iter().find(|a| a.get("name").and_then(|v| v.as_str()) == Some(file_name)).ok_or_else(|| "更新清单指向的安装包不在这次发布里。".to_string())?;
+    let installer_api_url = installer_asset.get("url").and_then(|v| v.as_str()).ok_or_else(|| "安装包的下载地址缺失。".to_string())?;
+    if let Some(platform) = manifest.pointer_mut("/platforms/windows-x86_64") {
+        platform["url"] = serde_json::Value::String(installer_api_url.to_string());
+    }
+    let updater = app.updater_builder().timeout(Duration::from_secs(30))
+        .header("Authorization", format!("Bearer {token}")).map_err(|_| "更新令牌的格式不正确。".to_string())?
+        .build().map_err(|e| friendly_error(&e.to_string()))?;
+    updater.restore_update(manifest).map_err(|e| friendly_error(&e.to_string()))
+}
+
 #[tauri::command]
 pub fn get_update_state(runtime: State<'_, UpdateRuntime>) -> UpdateView {
     runtime.view()
@@ -122,12 +164,13 @@ pub async fn check_for_update(app: tauri::AppHandle, runtime: State<'_, UpdateRu
     rt.publish(&store_shared, view);
 
     let result = async {
-        let mut builder = app.updater_builder().timeout(Duration::from_secs(30));
         if let Some(token) = read_token() {
-            builder = builder.header("Authorization", format!("Bearer {token}")).map_err(|_| "更新令牌的格式不正确。".to_string())?;
+            // Authenticated private releases need GitHub API asset URLs, not the public static URL.
+            check_private_release(&app, &token).await
+        } else {
+            let updater = app.updater_builder().timeout(Duration::from_secs(30)).build().map_err(|e| friendly_error(&e.to_string()))?;
+            updater.check().await.map_err(|e| friendly_error(&e.to_string()))
         }
-        let updater = builder.build().map_err(|e| friendly_error(&e.to_string()))?;
-        updater.check().await.map_err(|e| friendly_error(&e.to_string()))
     }.await;
 
     rt.busy.store(false, Ordering::SeqCst);
