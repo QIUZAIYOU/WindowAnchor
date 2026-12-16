@@ -2,6 +2,7 @@ pub mod activity;
 pub mod autostart;
 pub mod capture;
 pub mod commands;
+pub mod elevation;
 pub mod model;
 pub mod platform;
 pub mod state;
@@ -16,6 +17,9 @@ use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
 pub fn run() {
+    // Keep the app a normal desktop process launched directly by Windows; the child inherits the
+    // original --background mode and runs the UI and watcher with the elevated token.
+    if !elevation::ensure_elevated() { return; }
     platform::enable_per_monitor_dpi_awareness();
     let loaded = store::load();
     let activity = store::load_activity();

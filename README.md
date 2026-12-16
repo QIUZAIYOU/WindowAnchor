@@ -6,7 +6,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/QIUZAIYOU/WindowAnchor/releases) 获取最新的 `WindowAnchor_<版本>_x64-setup.exe`，双击安装。当前安装包面向 Windows 10/11 x64，按当前用户安装，不需要管理员权限。
+从 [GitHub Releases](https://github.com/QIUZAIYOU/WindowAnchor/releases) 获取最新的 `WindowAnchor_<版本>_x64-setup.exe`，双击安装。当前安装包面向 Windows 10/11 x64，按当前用户安装。启动时 Windows 会显示用户账户控制（UAC）确认，确认后 WindowAnchor 以管理员身份运行。
 
 - 默认位置：`%LOCALAPPDATA%\Programs\WindowAnchor\WindowAnchor.exe`。
 - 安装器会创建开始菜单快捷方式和桌面快捷方式，并在“设置 → 应用 → 安装的应用”登记 WindowAnchor。
@@ -51,7 +51,7 @@
 - 暂停只对本次运行有效，继续后只处理之后新打开的窗口。
 - 上面说的是自动归位。“立即应用”是用户明确发起的一次性操作：目标窗口会先被登记为本次打开会话已见过的窗口，所以刚打开的窗口不会又被自动监听处理一遍；只有这个动作会处理最小化目标，直接更新还原位置并让它保持最小化。完成或失败后再次还原、最小化、移动或切回普通状态，仍不会触发自动规则。监听暂停时手动应用过的窗口，也会被恢复监听时的基线视为已有窗口。
 - 有窗口打开、显示或关闭时由事件立即唤醒监听；另外约每 2 秒做一次轻量兜底核对，不再固定每 250 ms 轮询。
-- 开机启动写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `WindowAnchor`，只启动当前用户的后台监听，随时能在设置里关闭。
+- 开机启动写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `WindowAnchor`，登录后由 Windows 启动当前用户的后台监听。启动时同样需要确认管理员权限，未确认不会开始监听；随时能在设置里关闭。
 - 默认“关闭窗口后留在托盘”。这时要点托盘菜单的“退出”才会停止监听；关闭该选项后，关闭设置窗口即退出程序。
 
 ## 卸载与数据

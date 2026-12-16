@@ -1088,6 +1088,10 @@ fn normalize_for_measurement(hwnd: isize) -> Result<(), String> {
         if unsafe { SetWindowPlacement(h, &wp) } == 0 {
             return Err(format!("系统没有允许把窗口还原到可调整的普通状态：{}", std::io::Error::last_os_error()));
         }
+        // Framed dialogs with custom window procedures may accept SetWindowPlacement yet remain
+        // hidden and still report maximized. The transparent guard is already active, so asking
+        // Windows to display the ordinary frame cannot flash an intermediate position.
+        unsafe { ShowWindow(h, SW_SHOWNORMAL); }
     }
     let deadline = Instant::now() + Duration::from_millis(600);
     loop {
