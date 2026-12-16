@@ -29,7 +29,7 @@ pub fn enable_per_monitor_dpi_awareness() {
 pub struct EventSignal { signaled: Mutex<bool>, ready: Condvar }
 
 impl EventSignal {
-    fn wake(&self) {
+    pub fn wake(&self) {
         if let Ok(mut flag) = self.signaled.lock() { *flag = true; }
         self.ready.notify_all();
     }
@@ -315,6 +315,10 @@ fn window_pid(hwnd: HWND) -> u32 {
 
 fn hwnd_of(value: isize) -> HWND {
     value as HWND
+}
+
+pub fn foreground_window() -> isize {
+    unsafe { GetForegroundWindow() as isize }
 }
 
 pub fn pid_of_window(hwnd: isize) -> u32 {

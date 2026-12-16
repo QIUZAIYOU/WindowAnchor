@@ -267,6 +267,14 @@ pub fn update_rule(exe: String, input: RuleInput, shared: State<'_, Arc<Shared>>
     })
 }
 
+/// One explicit placement of the saved rule. It does not rewrite the rule or enable the watcher's
+/// automatic path; the watcher thread reports unchanged windows without writing or logging activity.
+#[tauri::command]
+pub async fn apply_rule_now(exe: String) -> Result<crate::watcher::ApplyReport, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::watcher::apply_rule_now(&exe))
+        .await.map_err(|_| "窗口应用任务意外中断，请重试。".to_string())?
+}
+
 #[tauri::command]
 pub fn set_rule_enabled(exe: String, enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     mutate(shared.inner(), |config| {

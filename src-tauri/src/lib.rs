@@ -40,6 +40,7 @@ pub fn run() {
             commands::create_rule,
             commands::replace_rule,
             commands::update_rule,
+            commands::apply_rule_now,
             commands::set_rule_enabled,
             commands::delete_rule,
             commands::begin_capture,

@@ -10,7 +10,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 const state = {
   route: "rules", snapshot: null, update: null, loadError: null,
   selectedExe: null, search: "", filter: "all", showAllActivity: false,
-  draft: null, draftDirty: false, fieldErrors: {},
+  draft: null, draftDirty: false, fieldErrors: {}, ruleBusy: null, captureBusy: null,
   targetMenu: false, moreMenu: false, targetMenuInModal: false,
   modal: null, uiTick: 0, promptUpdate: false, lastUpdatePhase: null, focusPicker: false,
   history: [],
@@ -147,7 +147,8 @@ function previewMapHTML(rule, draft) {
     const e = other.effective; let rect = { left: e.left, top: e.top, width: e.width, height: e.height }, stateText = "";
     if (e.maximized) { const m = findMonitorByPath(e.targetDevicePath); if (m) { rect = { left: m.work.left, top: m.work.top, width: m.work.right - m.work.left, height: m.work.bottom - m.work.top }; stateText = " · 最大化"; } }
     const left = offX + (rect.left - vb.minX) * sc; const top = offY + (rect.top - vb.minY) * sc; const w = Math.max(18, rect.width * sc); const h = Math.max(14, rect.height * sc);
-    html += `<div class="win ${palette[color++ % palette.length]} ${e.maximized ? "is-maximized" : ""}" style="left:${pxPct(left)}%;top:${top.toFixed(1)}px;width:${pxPct(w)}%;height:${h.toFixed(1)}px">${winMarkup(prettyName(other.name, other.exe), other.exe, `${rect.width} × ${rect.height}${stateText}`)}</div>`;
+    const compact = w < 132 || h < 68 ? " is-compact" : "";
+    html += `<div class="win ${palette[color++ % palette.length]} ${e.maximized ? "is-maximized" : ""}${compact}" style="left:${pxPct(left)}%;top:${top.toFixed(1)}px;width:${pxPct(w)}%;height:${h.toFixed(1)}px">${winMarkup(prettyName(other.name, other.exe), other.exe, `${rect.width} × ${rect.height}${stateText}`)}</div>`;
   }
   let x = parseInt(draft.x, 10), y = parseInt(draft.y, 10), w = parseInt(draft.w, 10), h = parseInt(draft.h, 10); if (![x, y, w, h].every(Number.isFinite)) { x = rule.window.x; y = rule.window.y; w = rule.window.w; h = rule.window.h; }
   const maximized = draft.state === "maximized";
@@ -157,7 +158,8 @@ function previewMapHTML(rule, draft) {
   if (maximized) { w = target.work.right - target.work.left; h = target.work.bottom - target.work.top; }
   const winL = offX + (absL - vb.minX) * sc; const winT = offY + (absT - vb.minY) * sc; const winW = Math.max(8, w * sc); const winH = Math.max(8, h * sc); const t = tileInfo(rule.name, rule.exe);
   const handles = maximized ? "" : `<i class="win-handle tl"></i><i class="win-handle tr"></i><i class="win-handle bl"></i><i class="win-handle br"></i>`;
-  html += `<div class="win is-active ${maximized ? "is-maximized" : ""}" data-state="${maximized ? "maximized" : "normal"}" style="left:${pxPct(winL)}%;top:${winT.toFixed(1)}px;width:${pxPct(winW)}%;height:${Math.max(20, winH).toFixed(1)}px"><span class="win-top"><span class="win-monogram">${esc(t.mark.slice(0, 1))}</span><span class="win-name">${esc(prettyName(rule.name, rule.exe))}</span></span><span class="win-size">${w} × ${h}</span><span class="win-tag">${maximized ? "当前规则 · 最大化" : "当前规则 · 普通窗口"}</span>${handles}</div>`;
+  const compact = winW < 132 || Math.max(20, winH) < 68 ? " is-compact" : "";
+  html += `<div class="win is-active${compact} ${maximized ? "is-maximized" : ""}" data-state="${maximized ? "maximized" : "normal"}" style="left:${pxPct(winL)}%;top:${winT.toFixed(1)}px;width:${pxPct(winW)}%;height:${Math.max(20, winH).toFixed(1)}px"><span class="win-top"><span class="win-monogram">${esc(t.mark.slice(0, 1))}</span><span class="win-name">${esc(prettyName(rule.name, rule.exe))}</span></span><span class="win-size">${w} × ${h}</span><span class="win-tag">${maximized ? "当前规则 · 最大化" : "当前规则 · 普通窗口"}</span>${handles}</div>`;
   return html;
 }
 
@@ -167,25 +169,26 @@ function ruleInspectorHTML(rule) {
   let status = `<span class="map-status">${icon("circle-check")}与当前布局匹配</span>`;
   if (!rule.enabled) status = `<span class="map-status is-paused">${icon("player-pause")}规则已停用</span>`;
   else if (!targetOnline) status = `<span class="map-status is-warning">${icon("alert-triangle")}目标显示器未连接</span>`;
-  else if (state.draftDirty) status = `<span class="map-status">${icon("circle-check")}预览 · 保存后生效</span>`;
+  else if (state.draftDirty) status = `<span class="map-status">${icon("circle-check")}预览 · 保存后用于下次打开</span>`;
   else if (isAdapted) status = `<span class="map-status is-warning">${icon("alert-triangle")}屏幕布局已变化，将自动适配</span>`;
   const opts = state.targetMenu ? `<div class="select-menu" role="listbox" aria-label="选择目标显示器">${targetOptionsHTML(draft, false)}</div>` : "";
   const more = state.moreMenu ? `<div class="more-menu" role="menu"><button class="more-item" type="button" role="menuitem" data-action="recapture">${icon("refresh")}重新记录这个窗口</button><button class="more-item" type="button" role="menuitem" data-action="copy-exe">${icon("copy")}复制程序路径</button><div class="more-sep"></div><button class="more-item is-danger" type="button" role="menuitem" data-action="delete-prompt">${icon("trash")}删除规则…</button></div>` : "";
   const offline = !targetOnline;
-  const policy = offline ? `<div class="policy is-warning">${icon("alert-triangle")}<span><strong>下次重新打开时先按当前主屏适配。</strong> 目标屏幕回来后也不会追回已经打开的窗口；原规则仍指向 ${esc(rule.monitor.label)}，这里的数值不会被改写。</span></div>` : `<div class="policy">${icon("circle-check")}<span><strong>规则会随屏幕适配。</strong> 显示器不在或布局改变时，窗口会按新屏幕缩放并收进工作区，原规则不会丢。</span></div>`;
+  const policy = offline ? `<div class="policy is-warning">${icon("alert-triangle")}<span><strong>目标屏未连接时，下次打开会先按当前主屏适配。</strong> “立即应用”也只使用当前连接的屏幕，不会等待目标屏回来；它不会追回平时已经打开的窗口，原规则仍指向 ${esc(rule.monitor.label)}，这里的数值不会被改写。</span></div>` : `<div class="policy">${icon("circle-check")}<span><strong>规则会随屏幕适配。</strong> 显示器不在或布局改变时，窗口会按新屏幕缩放并收进工作区，原规则不会丢。</span></div>`;
   const selectedOpts = monitors(); const currentOnline = selectedOpts.some((m) => m.device_path === target?.device_path);
+  const busy = !!state.ruleBusy;
   return `<section class="inspector-wrap" aria-label="${esc(prettyName(rule.name, rule.exe))} 规则详情"><article class="inspector">
     <header class="insp-head">${tile(prettyName(rule.name, rule.exe), rule.exe)}<div class="insp-title"><h2>${esc(prettyName(rule.name, rule.exe))}</h2><p class="insp-path"><code>${esc(nameFromExe(rule.exe))}.exe</code><span class="path-dot"></span><span>${esc(fmtRecorded(rule.recordedAtMs))}</span></p></div>
-      <div class="insp-controls"><button class="switch" type="button" role="switch" aria-checked="${rule.enabled}" aria-label="启用 ${esc(prettyName(rule.name, rule.exe))} 规则" data-action="toggle-rule" data-exe="${esc(rule.exe)}" ${state.draftDirty ? "disabled" : ""}></button><div class="more-wrap"><button class="icon-btn" type="button" aria-label="更多规则操作" aria-haspopup="menu" data-action="toggle-more">${icon("dots")}</button>${more}</div></div></header>
+      <div class="insp-controls"><button class="switch" type="button" role="switch" aria-checked="${rule.enabled}" aria-label="启用 ${esc(prettyName(rule.name, rule.exe))} 规则" data-action="toggle-rule" data-exe="${esc(rule.exe)}" ${state.draftDirty || busy ? "disabled" : ""}></button><div class="more-wrap"><button class="icon-btn" type="button" aria-label="更多规则操作" aria-haspopup="menu" data-action="toggle-more">${icon("dots")}</button>${more}</div></div></header>
     <div class="map-area"><div class="map-head"><span class="map-title">${icon("device-desktop")}启动位置预览</span>${status}</div><div class="layout-map ${offline ? "off-map" : ""}" id="rule-map" role="img" aria-label="当前规则的启动位置预览">${previewMapHTML(rule, draft)}</div></div>
-    <div class="insp-form"><div class="form-row"><div><div class="field-label"><span>目标显示器</span></div><div class="select-wrap"><button class="select-control ${offline ? "is-offline" : ""}" type="button" aria-haspopup="listbox" aria-expanded="${state.targetMenu}" aria-label="选择目标显示器，当前为 ${esc(targetLabel(rule))}" data-action="open-target">${icon("device-desktop")}<span>${esc(draft.monitor.label)}</span><span class="sub">· ${offline ? "未连接" : (target?.primary ? "主显示器" : "扩展屏幕")}</span>${icon("chevron-down", "chev")}</button>${opts}</div></div>
-      <div><div class="field-label"><span>窗口状态</span></div><div class="segmented" role="group" aria-label="启动时的窗口状态"><button class="seg-btn ${draft.state !== "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state !== "maximized"}" data-action="set-mode" data-mode="normal">普通窗口</button><button class="seg-btn ${draft.state === "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state === "maximized"}" data-action="set-mode" data-mode="maximized">最大化</button></div></div></div>
+    <div class="insp-form"><div class="form-row"><div><div class="field-label"><span>目标显示器</span></div><div class="select-wrap"><button class="select-control ${offline ? "is-offline" : ""}" type="button" aria-haspopup="listbox" aria-expanded="${state.targetMenu}" aria-label="选择目标显示器，当前为 ${esc(targetLabel(rule))}" data-action="open-target" ${busy ? "disabled" : ""}>${icon("device-desktop")}<span>${esc(draft.monitor.label)}</span><span class="sub">· ${offline ? "未连接" : (target?.primary ? "主显示器" : "扩展屏幕")}</span>${icon("chevron-down", "chev")}</button>${opts}</div></div>
+      <div><div class="field-label"><span>窗口状态</span></div><div class="segmented" role="group" aria-label="启动时的窗口状态"><button class="seg-btn ${draft.state !== "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state !== "maximized"}" data-action="set-mode" data-mode="normal" ${busy ? "disabled" : ""}>普通窗口</button><button class="seg-btn ${draft.state === "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state === "maximized"}" data-action="set-mode" data-mode="maximized" ${busy ? "disabled" : ""}>最大化</button></div></div></div>
       <div class="metrics" aria-label="窗口外框参数">
-        ${[["x", "X", "距左边"], ["y", "Y", "距顶部"], ["w", "W", "窗口宽度"], ["h", "H", "窗口高度"]].map(([k, label, sub]) => `<label class="metric ${state.fieldErrors[k] ? "is-invalid" : ""}" for="pos-${k}"><span class="metric-label">${label} <span>${sub}</span></span><span class="metric-value"><input id="pos-${k}" type="text" inputmode="numeric" autocomplete="off" value="${esc(draft[k])}" aria-invalid="${!!state.fieldErrors[k]}"><span class="unit">px</span></span></label>`).join("")}
+        ${[["x", "X", "距左边"], ["y", "Y", "距顶部"], ["w", "W", "窗口宽度"], ["h", "H", "窗口高度"]].map(([k, label, sub]) => `<label class="metric ${state.fieldErrors[k] ? "is-invalid" : ""}" for="pos-${k}"><span class="metric-label">${label} <span>${sub}</span></span><span class="metric-value"><input id="pos-${k}" type="text" inputmode="numeric" autocomplete="off" value="${esc(draft[k])}" aria-invalid="${!!state.fieldErrors[k]}" ${busy ? "disabled" : ""}><span class="unit">px</span></span></label>`).join("")}
       </div>${formErrorHTML(state.fieldErrors)}
-      <div class="field-meta"><span>${draft.state === "maximized" ? `最大化时铺满 ${esc(monitorName(draft))} 的工作区；下方数值是还原窗口时使用的大小。` : `相对 ${esc(monitorName(draft))} 工作区的左上角 · 保存后影响下次重新打开。`}</span><button class="reset-link" type="button" data-action="reset-draft" ${rule.recorded ? "" : "disabled"}>恢复记录值</button></div>
+      <div class="field-meta"><span>${draft.state === "maximized" ? `最大化时铺满 ${esc(monitorName(draft))} 的工作区；下方数值是还原窗口时使用的大小。` : `相对 ${esc(monitorName(draft))} 工作区的左上角 · 保存后影响下次重新打开。`}</span><button class="reset-link" type="button" data-action="reset-draft" ${rule.recorded && !busy ? "" : "disabled"}>恢复记录值</button></div>
       ${policy}</div>
-    <footer class="insp-foot"><span class="foot-note">更改只影响之后启动的窗口，不会移动正在使用的窗口。</span><button class="btn btn-quiet" type="button" data-action="cancel-draft" ${state.draftDirty ? "" : "disabled"}>取消更改</button><button class="btn btn-primary" type="button" data-action="save-rule" ${state.draftDirty ? "" : "disabled"}>${icon("check")}保存并应用</button></footer>
+    <footer class="insp-foot"><span class="foot-note">保存只更新规则；“立即应用”会按保存后的规则调整当前窗口一次。</span><button class="btn btn-quiet" type="button" data-action="cancel-draft" ${state.draftDirty && !busy ? "" : "disabled"}>取消更改</button><button class="btn btn-outline" type="button" data-action="save-rule" ${state.draftDirty && !busy ? "" : "disabled"}>保存规则</button><button class="btn btn-primary" type="button" data-action="apply-rule" title="按保存后的规则调整当前程序的一个窗口一次" ${busy ? "disabled" : ""}>${icon("arrow-right")}${state.ruleBusy === "apply" ? "正在应用…" : "立即应用"}</button></footer>
   </article></section>`;
 }
 
@@ -295,16 +298,17 @@ function pickerDialogHTML(m) {
 }
 
 function captureDialogHTML(m) {
+  const busy = !!state.captureBusy;
   const rule = m.rule; const draft = m.draft; const picked = !!m.picked; const t = tileInfo(rule.name, rule.exe); const target = findMonitorByKey(draft.monitor); const targetName = target?.label || draft.monitor.label; const exeLabel = `${nameFromExe(rule.exe)}.exe`;
   const menu = state.targetMenuInModal ? `<div class="select-menu is-up" role="listbox" aria-label="选择目标显示器">${targetOptionsHTML(draft, true)}</div>` : "";
-  const fields = [["x", "X", "距左边"], ["y", "Y", "距顶部"], ["w", "W", "窗口宽度"], ["h", "H", "窗口高度"]].map(([k, label, sub]) => `<label class="metric ${state.fieldErrors[k] ? "is-invalid" : ""}" for="cap-${k}"><span class="metric-label">${label} <span>${sub}</span></span><span class="metric-value"><input id="cap-${k}" type="text" inputmode="numeric" autocomplete="off" value="${esc(draft[k])}" aria-invalid="${!!state.fieldErrors[k]}"><span class="unit">px</span></span></label>`).join("");
-  return `<div class="capture-scrim"><section class="capture-dialog" role="dialog" aria-modal="true" aria-labelledby="capture-title"><header class="capture-head"><span class="capture-check" aria-hidden="true">${icon("check")}</span><div class="capture-heading"><h2 id="capture-title">${picked ? "设置启动规则" : "窗口已记录"}</h2><p>${picked ? `为 ${esc(prettyName(rule.name, rule.exe))} 安排打开时的位置。保存后，下次重新打开时会自动应用。` : `确认要固定的位置。保存后，下次打开 ${esc(prettyName(rule.name, rule.exe))} 时会自动归位。`}</p></div><button class="capture-close" type="button" aria-label="关闭并放弃本次配置" data-action="cancel-capture">${icon("x")}</button></header>
+  const fields = [["x", "X", "距左边"], ["y", "Y", "距顶部"], ["w", "W", "窗口宽度"], ["h", "H", "窗口高度"]].map(([k, label, sub]) => `<label class="metric ${state.fieldErrors[k] ? "is-invalid" : ""}" for="cap-${k}"><span class="metric-label">${label} <span>${sub}</span></span><span class="metric-value"><input id="cap-${k}" type="text" inputmode="numeric" autocomplete="off" value="${esc(draft[k])}" aria-invalid="${!!state.fieldErrors[k]}" ${busy ? "disabled" : ""}><span class="unit">px</span></span></label>`).join("");
+  return `<div class="capture-scrim"><section class="capture-dialog" role="dialog" aria-modal="true" aria-labelledby="capture-title"><header class="capture-head"><span class="capture-check" aria-hidden="true">${icon("check")}</span><div class="capture-heading"><h2 id="capture-title">${picked ? "设置启动规则" : "窗口已记录"}</h2><p>${picked ? `为 ${esc(prettyName(rule.name, rule.exe))} 安排打开时的位置。保存后，下次重新打开时自动应用，也可以立即应用一次。` : `确认要固定的位置。保存后，下次打开 ${esc(prettyName(rule.name, rule.exe))} 时自动归位，也可以立即应用一次。`}</p></div><button class="capture-close" type="button" aria-label="关闭并放弃本次配置" data-action="cancel-capture">${icon("x")}</button></header>
     <div class="capture-hero"><div class="capture-app"><span class="app-tile ${t.cls} capture-tile">${esc(t.mark)}</span><div><div class="capture-app-name">${esc(prettyName(rule.name, rule.exe))}</div><div class="capture-app-meta"><code>${esc(exeLabel)}</code><span class="meta-dot"></span><span>${picked ? "从运行中的程序选择" : `刚刚 ${fmtHM(rule.recordedAtMs || Date.now())} 记录`}</span></div></div></div><div class="capture-preview" aria-hidden="true"><div class="capture-monitor"><div class="capture-window ${draft.state === "maximized" ? "is-maximized" : ""}">${esc(t.mark.slice(0, 1))}</div></div></div></div>
-    <div class="capture-fields"><div class="form-row"><div><div class="field-label"><span>目标显示器</span></div><div class="select-wrap"><button class="select-control" type="button" aria-haspopup="listbox" aria-expanded="${state.targetMenuInModal}" aria-label="选择目标显示器，当前为 ${esc(targetName)}" data-action="open-capture-target">${icon("device-desktop")}<span>${esc(targetName)}</span><span class="sub">· ${target?.primary ? "主显示器" : "扩展屏幕"}</span>${icon("chevron-down", "chev")}</button>${menu}</div></div>
-      <div><div class="field-label"><span>窗口状态</span></div><div class="segmented" role="group" aria-label="启动时的窗口状态"><button class="seg-btn ${draft.state !== "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state !== "maximized"}" data-action="set-capture-mode" data-mode="normal">普通窗口</button><button class="seg-btn ${draft.state === "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state === "maximized"}" data-action="set-capture-mode" data-mode="maximized">最大化</button></div></div></div>
+    <div class="capture-fields"><div class="form-row"><div><div class="field-label"><span>目标显示器</span></div><div class="select-wrap"><button class="select-control" type="button" aria-haspopup="listbox" aria-expanded="${state.targetMenuInModal}" aria-label="选择目标显示器，当前为 ${esc(targetName)}" data-action="open-capture-target" ${busy ? "disabled" : ""}>${icon("device-desktop")}<span>${esc(targetName)}</span><span class="sub">· ${target?.primary ? "主显示器" : "扩展屏幕"}</span>${icon("chevron-down", "chev")}</button>${menu}</div></div>
+      <div><div class="field-label"><span>窗口状态</span></div><div class="segmented" role="group" aria-label="启动时的窗口状态"><button class="seg-btn ${draft.state !== "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state !== "maximized"}" data-action="set-capture-mode" data-mode="normal" ${busy ? "disabled" : ""}>普通窗口</button><button class="seg-btn ${draft.state === "maximized" ? "is-active" : ""}" type="button" aria-pressed="${draft.state === "maximized"}" data-action="set-capture-mode" data-mode="maximized" ${busy ? "disabled" : ""}>最大化</button></div></div></div>
       <div class="metrics" aria-label="启动位置的参数">${fields}</div>${formErrorHTML(state.fieldErrors)}
-      <p class="capture-note">${icon("circle-check")}<span><strong>${picked ? "这是一份新规则。" : `这是 ${esc(prettyName(rule.name, rule.exe))} 的第一条规则。`}</strong> 保存只写入配置，不会移动已经打开的窗口；下次重新打开时才应用。</span></p></div>
-    <footer class="capture-foot"><button class="btn btn-quiet" type="button" data-action="recapture">${picked ? `${icon("layout-grid")}换一个程序` : `${icon("refresh")}重新记录`}</button><span class="foot-note"></span><button class="btn btn-quiet" type="button" data-action="cancel-capture">暂不保存</button><button class="btn btn-signal" type="button" data-action="save-capture">${icon("check")}保存规则</button></footer></section></div>`;
+      <p class="capture-note">${icon("circle-check")}<span><strong>${picked ? "这是一份新规则。" : `这是 ${esc(prettyName(rule.name, rule.exe))} 的第一条规则。`}</strong> “保存规则”只写入配置，不会移动已经打开的窗口；“立即应用”会保存后按这份规则调整当前窗口一次。</span></p></div>
+    <footer class="capture-foot"><button class="btn btn-quiet" type="button" data-action="recapture" ${busy ? "disabled" : ""}>${picked ? `${icon("layout-grid")}换一个程序` : `${icon("refresh")}重新记录`}</button><span class="foot-note"></span><button class="btn btn-quiet" type="button" data-action="cancel-capture" ${busy ? "disabled" : ""}>暂不保存</button><button class="btn btn-outline" type="button" data-action="save-capture" ${busy ? "disabled" : ""}>保存规则</button><button class="btn btn-signal" type="button" data-action="apply-capture" title="保存这份规则，并调整当前程序的一个窗口一次" ${busy ? "disabled" : ""}>${icon("arrow-right")}${state.captureBusy === "apply" ? "正在应用…" : "立即应用"}</button></footer></section></div>`;
 }
 
 function replaceDialogHTML(m) {
@@ -377,12 +381,12 @@ function recordedDraft(rule) { const rec = rule.recorded; if (!rec) return draft
 function sameDraft(a, b) { if (!a || !b) return a === b; const sameM = a.monitor.device_path === b.monitor.device_path && (a.monitor.hardware_key || null) === (b.monitor.hardware_key || null); return sameM && a.state === b.state && ["x", "y", "w", "h"].every((k) => /^-?\d+$/.test(String(a[k]).trim()) && parseInt(a[k], 10) === parseInt(b[k], 10)); }
 function recomputeDirty() { const r = selectedRule(); state.draftDirty = !!r && !!state.draft && !sameDraft(state.draft, draftFromRule(r)); }
 function rulesTopStatus() { const paused = !!state.snapshot.paused; const pending = pendingRules(); if (pending.length) return { meta: state.draftDirty ? `有未保存的更改 · 发现 ${pending.length} 条待适配规则` : `发现 ${pending.length} 条待适配规则`, tone: "warning" }; if (paused) return { meta: state.draftDirty ? "有未保存的更改 · 监听已暂停" : "监听已暂停", tone: "paused" }; return { meta: state.draftDirty ? "有未保存的更改" : "配置已保存", tone: "normal" }; }
-function patchDirtyUI() { const top = document.getElementById("topmeta"); if (top) { const st = rulesTopStatus(); top.textContent = st.meta; const bar = top.closest(".topbar"); if (bar) bar.dataset.tone = st.tone; } const save = document.querySelector(`[data-action="save-rule"]`); const cancel = document.querySelector(`[data-action="cancel-draft"]`); if (save) save.disabled = !state.draftDirty; if (cancel) cancel.disabled = !state.draftDirty; const sw = document.querySelector(`.insp-controls [data-action="toggle-rule"]`); if (sw) sw.disabled = state.draftDirty; const r = selectedRule(); const map = document.getElementById("rule-map"); if (map && r && state.draft) map.innerHTML = previewMapHTML(r, state.draft); }
-function applyDraftValue(key, value, prefix) { if (prefix === "cap") { if (!state.modal?.draft) return; state.modal.draft[key] = value; const box = document.querySelector(".capture-fields"); const old = box?.querySelector(".form-error"); if (old) old.remove(); } else { if (!state.draft) return; state.draft[key] = value; } delete state.fieldErrors[key]; const el = document.getElementById(`${prefix}-${key}`); if (el) { const m = el.closest(".metric"); if (m) m.classList.remove("is-invalid"); el.setAttribute("aria-invalid", "false"); } if (prefix !== "cap") { recomputeDirty(); patchDirtyUI(); } }
+function patchDirtyUI() { const top = document.getElementById("topmeta"); if (top) { const st = rulesTopStatus(); top.textContent = st.meta; const bar = top.closest(".topbar"); if (bar) bar.dataset.tone = st.tone; } const save = document.querySelector(`[data-action="save-rule"]`); const cancel = document.querySelector(`[data-action="cancel-draft"]`); if (save) save.disabled = !state.draftDirty || !!state.ruleBusy; if (cancel) cancel.disabled = !state.draftDirty || !!state.ruleBusy; const applyNow = document.querySelector(`[data-action="apply-rule"]`); if (applyNow) applyNow.disabled = !!state.ruleBusy; const sw = document.querySelector(`.insp-controls [data-action="toggle-rule"]`); if (sw) sw.disabled = state.draftDirty || !!state.ruleBusy; const r = selectedRule(); const map = document.getElementById("rule-map"); if (map && r && state.draft) map.innerHTML = previewMapHTML(r, state.draft); }
+function applyDraftValue(key, value, prefix) { if (state.ruleBusy || state.captureBusy) return; if (prefix === "cap") { if (!state.modal?.draft) return; state.modal.draft[key] = value; const box = document.querySelector(".capture-fields"); const old = box?.querySelector(".form-error"); if (old) old.remove(); } else { if (!state.draft) return; state.draft[key] = value; } delete state.fieldErrors[key]; const el = document.getElementById(`${prefix}-${key}`); if (el) { const m = el.closest(".metric"); if (m) m.classList.remove("is-invalid"); el.setAttribute("aria-invalid", "false"); } if (prefix !== "cap") { recomputeDirty(); patchDirtyUI(); } }
 function parseFields(draft) { const errors = {}; const out = {}; for (const k of ["x", "y", "w", "h"]) { const raw = String(draft[k]).trim(); if (!/^-?\d+$/.test(raw)) { errors[k] = `${k === "x" ? "X" : k === "y" ? "Y" : k === "w" ? "窗口宽度" : "窗口高度"}必须是整数。`; } else { const n = Number(raw); if (!Number.isSafeInteger(n) || n < -2147483648 || n > 2147483647) errors[k] = "这个数字超出了范围。"; else out[k] = n; } } return { errors, values: out }; }
 function applyServerError(error) { const msg = error?.message || String(error); const m = /^([a-z]+):\s*(.*)$/s.exec(msg); if (m && ["x", "y", "w", "h", "monitor", "exe"].includes(m[1])) { state.fieldErrors = { [m[1]]: m[2] }; if (state.route === "rules" && !state.modal) patchErrorsUI(); return; } toast(msg, "error"); }
 function patchErrorsUI() { if (state.route !== "rules") return; const form = document.querySelector(".insp-form"); if (!form) return; $$(".metric.is-invalid", form).forEach((m) => m.classList.remove("is-invalid")); $$(".metric input", form).forEach((i) => i.setAttribute("aria-invalid", "false")); for (const k of Object.keys(state.fieldErrors)) { const input = document.getElementById(`pos-${k}`); if (input) { input.closest(".metric")?.classList.add("is-invalid"); input.setAttribute("aria-invalid", "true"); } } const old = form.querySelector(".form-error"); if (old) old.remove(); const html = formErrorHTML(state.fieldErrors); if (html) { const meta = form.querySelector(".field-meta"); if (meta) meta.insertAdjacentHTML("beforebegin", html); } }
-function navigate(route, skipGuard = false) { if (route === state.route) { state.targetMenu = false; state.moreMenu = false; renderAll(); return; } if (!skipGuard && state.route === "rules" && state.draftDirty) { state.modal = { type: "discard", next: { kind: "route", route } }; renderOverlays(); return; } if (state.route === "rules") { state.draftDirty = false; state.draft = null; } state.route = route; state.targetMenu = false; state.moreMenu = false; state.fieldErrors = {}; state.modal = null; if (route === "rules") { syncSelection(); safeDraftInit(); } renderAll(); }
+function navigate(route, skipGuard = false) { if (state.ruleBusy || state.captureBusy) return; if (route === state.route) { state.targetMenu = false; state.moreMenu = false; renderAll(); return; } if (!skipGuard && state.route === "rules" && state.draftDirty) { state.modal = { type: "discard", next: { kind: "route", route } }; renderOverlays(); return; } if (state.route === "rules") { state.draftDirty = false; state.draft = null; } state.route = route; state.targetMenu = false; state.moreMenu = false; state.fieldErrors = {}; state.modal = null; if (route === "rules") { syncSelection(); safeDraftInit(); } renderAll(); }
 async function togglePause() { try { await call("set_paused", { paused: !state.snapshot.paused }); await refresh(); } catch (error) { toast(error.message, "error"); } }
 async function toggleRule(exe) { const r = selectedByExe(exe); if (!r) return; try { await call("set_rule_enabled", { exe, enabled: !r.enabled }); toast(!r.enabled ? `已启用 ${prettyName(r.name, r.exe)}` : `已停用 ${prettyName(r.name, r.exe)}`); await refresh(); } catch (error) { toast(error.message, "error"); await refresh(); } }
 async function refreshDisplays() { try { const snap = await call("recheck_displays"); state.snapshot = snap; syncSelection(); renderAll(); toast("已重新检测显示器"); } catch (error) { toast(error.message, "error"); } }
@@ -395,10 +399,61 @@ function renderUpdateArea() { if (state.route === "settings" && state.snapshot) 
 async function maybeAutoCheck() { const s = state.snapshot; if (!s || !s.settings.autoCheckUpdates) return; if (state.update && state.update.phase !== "idle" && state.update.phase !== "upToDate" && state.update.phase !== "error") return; const last = s.settings.lastUpdateCheckMs || 0; if (Date.now() - last < 24 * 3600 * 1000) return; await checkUpdate(false); }
 
 function discardDraft() { state.draftDirty = false; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; const r = selectedRule(); state.draft = r ? draftFromRule(r) : null; }
-function beginCapture(force = false) { if (!force && state.draftDirty) { state.modal = { type: "discard", next: { kind: "capture" } }; renderOverlays(); return; } state.modal = null; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; state.capturing = true; renderOverlays(); call("begin_capture").catch((error) => { state.capturing = false; toast(error.message, "error"); renderOverlays(); }); }
+function beginCapture(force = false) { if (state.ruleBusy || state.captureBusy) return; state.captureBusy = null; if (!force && state.draftDirty) { state.modal = { type: "discard", next: { kind: "capture" } }; renderOverlays(); return; } state.modal = null; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; state.capturing = true; renderOverlays(); call("begin_capture").catch((error) => { state.capturing = false; toast(error.message, "error"); renderOverlays(); }); }
 async function handleCapture(payload) { state.capturing = false; if (!payload?.ok) { toast(payload?.error || "这次没有记录到窗口。", "error"); await refresh().catch(() => {}); return; } try { await refresh(false); } catch (_) {} const rule = payload.rule; const old = selectedByExe(rule.exe); state.fieldErrors = {}; state.targetMenuInModal = false; state.draftDirty = false; if (old) state.modal = { type: "replace", rule, old: clone(old) }; else state.modal = { type: "capture", rule, draft: draftFromPlacement(rule) }; syncSelection(); renderAll(); }
-async function saveRule() { const r = selectedRule(); const draft = state.draft; if (!r || !draft) return; const parsed = parseFields(draft); if (Object.keys(parsed.errors).length) { state.fieldErrors = parsed.errors; renderAll(); return; } try { await call("update_rule", { exe: r.exe, input: { exe: r.exe, name: r.name, monitor: draft.monitor, state: draft.state, ...parsed.values } }); state.draftDirty = false; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; toast("规则已保存，下次重新打开时生效"); await refresh(); } catch (error) { applyServerError(error); if (!state.modal) renderAll(); } }
-async function saveCapture() { const m = state.modal; if (!m || m.type !== "capture") return; const parsed = parseFields(m.draft); if (Object.keys(parsed.errors).length) { state.fieldErrors = parsed.errors; renderOverlays(); return; } const r = m.rule; try { await call("create_rule", { input: { exe: r.exe, name: r.name, monitor: m.draft.monitor, state: m.draft.state, ...parsed.values } }); state.modal = null; state.fieldErrors = {}; state.targetMenuInModal = false; state.selectedExe = r.exe; state.draftDirty = false; toast(`${prettyName(r.name, r.exe)} 的启动规则已保存，下次重新打开时生效`); await refresh(); } catch (error) { applyServerError(error); if (/already_exists/.test(error.message)) { state.modal = null; state.selectedExe = r.exe; state.draftDirty = false; await refresh(); toast("这个程序已有规则，已打开现有规则。"); } else renderOverlays(); } }
+function ruleInputFromDraft(r, draft, values) { return { exe: r.exe, name: r.name, monitor: draft.monitor, state: draft.state, ...values }; }
+function appliedToast(r, report) { return [`${prettyName(r.name, r.exe)}：${report.message}`, report.outcome === "degraded" ? "warning" : "success"]; }
+async function saveRule() {
+  const r = selectedRule(); const draft = state.draft; if (!r || !draft || state.ruleBusy) return;
+  const parsed = parseFields(draft); if (Object.keys(parsed.errors).length) { state.fieldErrors = parsed.errors; renderAll(); return; }
+  state.ruleBusy = "save"; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; renderAll();
+  try {
+    await call("update_rule", { exe: r.exe, input: ruleInputFromDraft(r, draft, parsed.values) });
+    state.ruleBusy = null; state.draftDirty = false; toast("规则已保存，下次重新打开时自动生效"); await refresh();
+  } catch (error) { state.ruleBusy = null; applyServerError(error); if (!state.modal) renderAll(); }
+}
+async function applyRule() {
+  if (state.ruleBusy) return;
+  const r = selectedRule(); const draft = state.draft; if (!r || !draft) return;
+  const parsed = parseFields(draft); if (Object.keys(parsed.errors).length) { state.fieldErrors = parsed.errors; renderAll(); return; }
+  const needsSave = state.draftDirty;
+  state.ruleBusy = "apply"; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; renderAll();
+  if (needsSave) {
+    try { await call("update_rule", { exe: r.exe, input: ruleInputFromDraft(r, draft, parsed.values) }); state.draftDirty = false; }
+    catch (error) { state.ruleBusy = null; applyServerError(error); if (!state.modal) renderAll(); return; }
+  }
+  let report;
+  try { report = await call("apply_rule_now", { exe: r.exe }); }
+  catch (error) {
+    state.ruleBusy = null; try { await refresh(); } catch (_) { renderAll(); }
+    const message = error?.message || String(error); toast(needsSave ? `规则已保存，但没有应用：${message}` : `没有应用：${message}`, "error"); return;
+  }
+  state.ruleBusy = null; try { await refresh(); } catch (_) { renderAll(); }
+  toast(...appliedToast(r, report));
+}
+async function commitCapture(alsoApply) {
+  const m = state.modal; if (!m || m.type !== "capture" || state.captureBusy) return;
+  const parsed = parseFields(m.draft); if (Object.keys(parsed.errors).length) { state.fieldErrors = parsed.errors; renderOverlays(); return; }
+  const r = m.rule;
+  state.captureBusy = alsoApply ? "apply" : "save"; state.fieldErrors = {}; state.targetMenuInModal = false; renderOverlays();
+  try { await call("create_rule", { input: ruleInputFromDraft(r, m.draft, parsed.values) }); }
+  catch (error) {
+    state.captureBusy = null;
+    if (/already_exists/.test(error?.message || "")) { state.modal = null; state.selectedExe = r.exe; state.draftDirty = false; await refresh(); toast("这个程序已有规则，已打开现有规则。"); }
+    else { applyServerError(error); renderOverlays(); }
+    return;
+  }
+  state.modal = null; state.captureBusy = null; state.fieldErrors = {}; state.targetMenuInModal = false; state.selectedExe = r.exe; state.draftDirty = false;
+  if (!alsoApply) { toast(`${prettyName(r.name, r.exe)} 的启动规则已保存，下次重新打开时自动生效`); await refresh(); return; }
+  state.ruleBusy = "apply";
+  let report;
+  try { report = await call("apply_rule_now", { exe: r.exe }); }
+  catch (error) { state.ruleBusy = null; try { await refresh(); } catch (_) { renderAll(); } toast(`规则已保存，但没有应用：${error?.message || String(error)}`, "error"); return; }
+  state.ruleBusy = null; try { await refresh(); } catch (_) { renderAll(); }
+  toast(...appliedToast(r, report));
+}
+function saveCapture() { return commitCapture(false); }
+function applyCapture() { return commitCapture(true); }
 async function confirmReplace() { const m = state.modal; if (!m || m.type !== "replace") return; const r = m.rule; try { await call("replace_rule", { exe: m.old.exe, input: { exe: r.exe, name: r.name, monitor: r.monitor, state: r.state, x: r.window.x, y: r.window.y, w: r.window.w, h: r.window.h } }); state.modal = null; state.selectedExe = r.exe; state.draftDirty = false; toast(`已更新 ${prettyName(r.name, r.exe)} 的规则`); await refresh(); } catch (error) { toast(error.message, "error"); } }
 async function loadPicker(m) {
   m.loading = true; m.error = ""; if (state.modal === m) renderOverlays();
@@ -424,6 +479,7 @@ async function deleteConfirmed() { const m = state.modal; if (!m || m.type !== "
 async function discardConfirmed() { const next = state.modal?.next; state.modal = null; discardDraft(); syncSelection(); if (!next || next.kind === "route") { if (next?.route) navigate(next.route, true); else renderAll(); return; } if (next.kind === "select") { state.selectedExe = next.exe; state.fieldErrors = {}; safeDraftInit(); renderAll(); return; } if (next.kind === "capture") { beginCapture(true); return; } if (next.kind === "recapture") { recapture(); return; } if (next.kind === "picker") { openPicker(true); return; } renderAll(); }
 
 async function handleAction(action, el) {
+  if (state.ruleBusy || state.captureBusy) return;
   switch (action) {
     case "retry-load": location.reload(); return;
     case "record": beginCapture(); return;
@@ -440,12 +496,14 @@ async function handleAction(action, el) {
     case "reset-draft": { const r = selectedRule(); if (!r?.recorded) return; state.draft = recordedDraft(r); state.fieldErrors = {}; state.targetMenu = false; recomputeDirty(); renderAll(); return; }
     case "cancel-draft": discardDraft(); renderAll(); return;
     case "save-rule": saveRule(); return;
+    case "apply-rule": applyRule(); return;
     case "recapture": if (state.draftDirty) { state.moreMenu = false; state.modal = { type: "discard", next: { kind: "recapture" } }; renderOverlays(); } else recapture(); return;
     case "copy-exe": { const r = selectedRule(); if (r) { state.moreMenu = false; try { await navigator.clipboard.writeText(r.exe); toast("程序路径已复制"); } catch (_) { toast("没有复制成功。", "error"); } renderApp(); } return; }
     case "delete-prompt": { const r = selectedRule(); state.moreMenu = false; if (r) { state.modal = { type: "confirm-delete", rule: clone(r) }; renderOverlays(); } return; }
     case "confirm-delete": deleteConfirmed(); return;
     case "cancel-capture": case "cancel-replace": case "cancel-modal": state.modal = null; state.focusPicker = false; state.fieldErrors = {}; state.targetMenuInModal = false; state.targetMenu = false; state.moreMenu = false; renderAll(); return;
     case "save-capture": saveCapture(); return;
+    case "apply-capture": applyCapture(); return;
     case "replace-confirm": confirmReplace(); return;
     case "confirm-discard": discardConfirmed(); return;
     case "open-capture-target": state.targetMenuInModal = !state.targetMenuInModal; renderAll(); return;
@@ -476,6 +534,7 @@ function onUpdateEvent(view) {
 }
 function tick() { if (state.route === "activity" && state.snapshot) { const el = document.getElementById("session-time"); if (el) el.textContent = fmtDuration((Date.now() - state.snapshot.startedAtMs) / 1000); } }
 function closeTopModal() {
+  if (state.ruleBusy || state.captureBusy) return;
   const m = state.modal; if (m) { if (m.type === "capture" || m.type === "replace") handleAction("cancel-capture"); else if (m.type === "help") handleAction("close-help"); else handleAction("cancel-modal"); return; }
   const u = state.update; if (state.promptUpdate && u && (u.phase === "available" || u.phase === "error" || u.phase === "downloading")) { state.promptUpdate = false; renderOverlays(); return; }
   if (state.targetMenu || state.moreMenu || state.targetMenuInModal) { state.targetMenu = false; state.moreMenu = false; state.targetMenuInModal = false; renderAll(); }
