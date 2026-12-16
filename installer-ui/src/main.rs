@@ -76,7 +76,7 @@ fn start_install(app: AppHandle, desktop: bool) -> Result<(), String> {
 fn run_backend(app: &AppHandle, desktop: bool) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("WindowAnchor-Setup-{}", std::process::id()));
     fs::create_dir_all(&dir).map_err(|e| format!("无法创建临时安装目录：{e}"))?;
-    let exe = dir.join("WindowAnchor-1.2.0-engine.exe");
+    let exe = dir.join(format!("WindowAnchor-{VERSION}-engine.exe"));
     fs::write(&exe, PAYLOAD).map_err(|e| format!("无法准备安装引擎：{e}"))?;
     progress(app, 5, "prepare", "正在准备安装", "即将请求管理员权限，请确认 Windows 提示。");
     let args = if desktop { "/S" } else { "/S /NS" };

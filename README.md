@@ -6,11 +6,11 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/QIUZAIYOU/WindowAnchor/releases) 获取最新的 `WindowAnchor_<版本>_x64-setup.exe`，双击安装。当前安装包面向 Windows 10/11 x64，按当前用户安装。启动时 Windows 会显示用户账户控制（UAC）确认，确认后 WindowAnchor 以管理员身份运行。
+从 [GitHub Releases](https://github.com/QIUZAIYOU/WindowAnchor/releases) 获取最新的 `WindowAnchor_<版本>_x64-setup.exe`，双击后会打开应用自绘的安装界面。当前安装包面向 Windows 10/11 x64，准备页会识别全新安装、覆盖更新、同版修复或更高版本。
 
-- 默认位置：`%LOCALAPPDATA%\Programs\WindowAnchor\WindowAnchor.exe`。
-- 安装器会创建开始菜单快捷方式和桌面快捷方式，并在“设置 → 应用 → 安装的应用”登记 WindowAnchor。
-- 缺少 WebView2 时，安装包内嵌的引导程序会静默补装；已安装的系统直接使用现有 WebView2。
+- 安装位置：`D:\QIAN\WindowAnchor\WindowAnchor.exe`。旧版本留下的规则、运行记录和日志在覆盖时保留。
+- 安装器会创建开始菜单快捷方式和卸载登记；桌面快捷方式可在准备页取消勾选。开始安装时 Windows 会请求管理员权限，确认后 WindowAnchor 才会以管理员身份运行。
+- 应用和安装界面都需要 Microsoft Edge WebView2 Runtime。Windows 11 通常已经带有；Windows 10 缺少时请先安装 WebView2 Runtime，再运行安装包。
 - 仓库里的 `dist/` 是本地最近一次构建的输出，发布后的下载地址以 Releases 为准。
 - 安装版是 Windows 图形程序，启动后只有主窗口或托盘图标，不会附带终端窗口。
 
@@ -93,26 +93,27 @@
 
 ## 从源码构建
 
-需要 Windows x64、Rust 稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用）和 Python + Pillow（只有重新生成图标或安装器品牌位图时需要，运行 `python scripts/make-installer-art.py`）。界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有 Node 构建步骤。
+需要 Windows x64、Rust 稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用），跑前端检查时还需要 Node.js；Python + Pillow 只在重新生成图标或安装器品牌位图时使用（`python scripts/make-installer-art.py`）。应用界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有前端构建步骤。安装器界面在 `installer-ui/ui/`，由独立的 Tauri 窗口承载。
 
 ```powershell
 # 后端单测；真实 Win32 窗口测试会短暂创建窗口
 cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
-# 发布构建：同时生成 NSIS 安装包和更新签名
+# 只构建后台安装引擎（scripts/release.ps1 会另做自绘安装界面）
 cargo tauri build
-# 可选：只验证前端语法
+# 只验证前端语法
 node --check ui/app.js
+node --check installer-ui/ui/app.js
 ```
 
-产物默认在 `src-tauri/target/release/bundle/nsis/`。`.cargo/config.toml` 为 MSVC 开启静态 CRT。
+后台安装引擎默认在 `src-tauri/target/release/bundle/nsis/`。`.cargo/config.toml` 为 MSVC 开启静态 CRT。正式安装包要把这个引擎复制到 `installer-ui/assets/payload.exe`，再用 `cargo build --release --manifest-path installer-ui/Cargo.toml` 构建自绘安装器；该负载文件是构建产物，不提交到仓库。
 
 ## 发版
 
-`scripts/release.ps1` 先核对 `src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.lock` 的版本一致，再跑语法检查和 Rust 单测，读取本机签名密钥完成构建，组装 `latest.json` 并复制到 `dist/`，最后推送标签并用 `gh` 创建或更新 GitHub Release。仓库可见性不会被脚本修改。
+`scripts/release.ps1` 先核对应用和安装器在 `Cargo.toml`、`tauri.conf.json`、`Cargo.lock` 里的版本一致，再跑语法检查、预览几何测试和 Rust 单测。随后读取本机签名密钥构建应用和后台引擎，把当前引擎嵌入自绘安装器，给最终对外发布的安装包加上更新签名，组装 `latest.json` 并复制到 `dist/`。最后推送标签并用 `gh` 创建或更新 GitHub Release。仓库可见性不会被脚本修改。
 
 ```powershell
-# 先修改上述三个地方的版本，并在 docs/releases/v<版本>.md 写发布说明
-cargo check --manifest-path src-tauri/Cargo.toml   # 让 Cargo.lock 记下新版本
+# 先同步应用和 installer-ui 各自三处版本，并在 docs/releases/v<版本>.md 写发布说明
+# Cargo.lock 里两处包版本也要一起更新；release.ps1 会先校验，不一致就停止。
 git add -A; git commit -m "release: v<版本>"; git push origin main
 .\scripts\release.ps1 -Version <版本>                # 测试、签名构建、标签、上传
 .\scripts\release.ps1 -Version <版本> -BuildOnly     # 只本地构建，不打标签不上传
