@@ -30,7 +30,7 @@ fn quit(app: &AppHandle) {
     if let Some(shared) = app.try_state::<Arc<Shared>>() {
         shared.exiting.store(true, Ordering::SeqCst);
     }
-    crate::store::log_line("application exited by user");
+    crate::store::log_line(&format!("application exited by user; session ended reason=tray_quit pid={}", std::process::id()));
     app.exit(0);
 }
 

@@ -18,21 +18,52 @@ use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
 pub fn run() {
-    // Keep the app a normal desktop process launched directly by Windows; the child inherits the
-    // original --background mode and runs the UI and watcher with the elevated token.
-    if !elevation::ensure_elevated() { return; }
+    store::install_panic_logger();
+    let pid = std::process::id();
+    let background = std::env::args().any(|arg| arg.eq_ignore_ascii_case("--background"));
+    store::log_line(&format!("launch attempt: WindowAnchor {} pid={pid} background={background} elevated={}", env!("CARGO_PKG_VERSION"), elevation::current_process_is_elevated()));
+    // A medium-integrity starter only asks Windows for the elevated copy. Every exit below is logged
+    // with the PID so a UAC decline or failed handoff cannot look like a running app disappearing.
+    match elevation::ensure_elevated() {
+        elevation::Elevation::Elevated => {}
+        elevation::Elevation::Handoff => {
+            store::log_line(&format!("elevation requested: pid={pid} result=handoff"));
+            return;
+        }
+        elevation::Elevation::Failed(code) => {
+            store::log_line(&format!("launch failed: pid={pid} stage=elevation code={code}"));
+            if !background { elevation::report_launch_failure(code); }
+            return;
+        }
+    }
     store::prepare_storage();
+    if let Some(previous) = store::previous_session_without_end() {
+        if !elevation::process_is_alive(&previous) {
+            store::log_line(&format!("previous session pid={previous} ended without a recorded session end"));
+        }
+    }
     platform::enable_per_monitor_dpi_awareness();
     let loaded = store::load();
     let activity = store::load_activity();
     let shared = Arc::new(Shared::new(loaded.config, loaded.warning, activity));
-    store::log_line(&format!("WindowAnchor {} starting", env!("CARGO_PKG_VERSION")));
-    let background = std::env::args().any(|arg| arg.eq_ignore_ascii_case("--background"));
+    match crate::autostart::reconcile() {
+        Ok(Some(target)) => {
+            store::log_line(&format!("autostart repaired to installed executable: {}", target.display()));
+            shared.set_autostart_error(None);
+        }
+        Ok(None) => shared.set_autostart_error(None),
+        Err(error) => {
+            store::log_line(&format!("autostart repair failed: {error}"));
+            shared.set_autostart_error(Some(error));
+        }
+    }
     let builder_shared = shared.clone();
     let close_shared = shared.clone();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            let background = args.iter().any(|arg| arg.eq_ignore_ascii_case("--background"));
+            crate::store::log_line(&format!("second launch handed to running instance pid={} background={background}", std::process::id()));
             if !args.iter().any(|arg| arg.eq_ignore_ascii_case("--background")) {
                 tray::show_main(app);
             }
@@ -72,6 +103,9 @@ pub fn run() {
             updater::install_update,
         ])
         .setup(move |app| {
+            // The single-instance plugin exits a second process before setup, so only the real
+            // service session gets a `starting pid=` line for the next-launch exit check.
+            store::log_line(&format!("WindowAnchor {} starting pid={pid}", env!("CARGO_PKG_VERSION")));
             let handle = app.handle().clone();
             app.manage(updater::UpdateRuntime::new(&app.package_info().version.to_string()));
             builder_shared.attach(handle.clone());
@@ -102,7 +136,7 @@ pub fn run() {
                     let _ = window.hide();
                 } else {
                     close_shared.exiting.store(true, Ordering::SeqCst);
-                    crate::store::log_line("application exited from the close button");
+                    crate::store::log_line(&format!("application exited from the close button; session ended reason=close_button pid={pid}"));
                     window.app_handle().exit(0);
                 }
             }

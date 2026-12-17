@@ -338,6 +338,49 @@ pub fn log_line(message: &str) {
     let _ = writeln!(file, "[{stamp}] {message}");
 }
 
+/// Panic logging deliberately bypasses the store lock: a panic while that lock is held must still
+/// reach disk before the release profile aborts the process.
+pub fn log_panic(message: &str) {
+    let dir = logs_dir();
+    if fs::create_dir_all(&dir).is_err() { return; }
+    let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(log_path()) else { return };
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let line = format!("[{stamp}] {message}\n");
+    let _ = file.write_all(line.as_bytes());
+}
+
+pub fn install_panic_logger() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let message = info.payload().downcast_ref::<String>().map(String::as_str)
+            .or_else(|| info.payload().downcast_ref::<&'static str>().copied()).unwrap_or("unknown panic");
+        let place = info.location().map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column())).unwrap_or_else(|| "unknown location".into());
+        log_panic(&format!("panic pid={} at {place}: {message}", std::process::id()));
+        previous(info);
+    }));
+}
+
+/// The elevated service writes one `starting pid=...` line per process and one `session ended` line
+/// on every normal shutdown path. A missing matching end line tells the next launch that the last
+/// process stopped without reaching any of those paths.
+pub fn previous_session_without_end() -> Option<String> {
+    let _guard = store_guard();
+    let text = fs::read_to_string(log_path()).ok()?;
+    previous_session_without_end_in(&text)
+}
+
+fn previous_session_without_end_in(text: &str) -> Option<String> {
+    let marker = " starting pid=";
+    let start = text.rfind(marker)?;
+    let pid_start = start + marker.len();
+    let pid_len = text[pid_start..].bytes().take_while(|byte| byte.is_ascii_digit()).count();
+    if pid_len == 0 { return None; }
+    let pid = &text[pid_start..pid_start + pid_len];
+    let wanted = format!("pid={pid}");
+    let ended = text[pid_start + pid_len..].lines().any(|line| line.contains("session ended reason=") && line.split_whitespace().any(|token| token == wanted.as_str()));
+    (!ended).then(|| pid.to_string())
+}
+
 fn display_path(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(rest) = text.strip_prefix(r"\\?\") {
@@ -869,5 +912,19 @@ mod tests {
         assert!(same_path(&resolved.paths.data, &ctx.install_root.join("data")));
         assert_eq!(fs::read_to_string(location_path(&ctx.bootstrap)).unwrap(), "{broken");
         let _ = fs::remove_dir_all(&ctx.install_root);
+    }
+
+    #[test]
+    fn only_an_unfinished_latest_session_is_reported() {
+        assert_eq!(previous_session_without_end_in(""), None);
+        assert_eq!(previous_session_without_end_in("[1] WindowAnchor 1.2.1 starting"), None, "unannotated legacy logs are ignored");
+        let started = "[100] WindowAnchor 1.3.0 starting pid=42\n[101] watcher busy\n";
+        assert_eq!(previous_session_without_end_in(started).as_deref(), Some("42"));
+        let ended = format!("{started}[102] application exited by user; session ended reason=tray_quit pid=42\n");
+        assert_eq!(previous_session_without_end_in(&ended), None);
+        assert_eq!(previous_session_without_end_in(&format!("{ended}[200] WindowAnchor 1.3.0 starting pid=43\n")).as_deref(), Some("43"), "only the latest process counts");
+        assert_eq!(previous_session_without_end_in(&format!("{started}[103] session ended reason=update_installer pid=99\n")).as_deref(), Some("42"), "another process ending is not this session ending");
+        let rotated = format!("{started}[104] session ended reason=close_button pid=42\n[200] WindowAnchor 1.3.0 starting pid=43\n[201] launch attempt pid=44\n[202] elevation requested: pid=44 result=handoff\n");
+        assert_eq!(previous_session_without_end_in(&rotated).as_deref(), Some("43"), "the medium starter is not a service session");
     }
 }

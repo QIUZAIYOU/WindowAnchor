@@ -77,6 +77,7 @@ pub struct Snapshot {
     pub paused: bool,
     pub started_at_ms: u64,
     pub autostart: bool,
+    pub autostart_error: Option<String>,
     pub warning: Option<String>,
     pub settings: SettingsView,
     pub paths: PathsView,
@@ -104,9 +105,9 @@ fn view_rules(config: &Config, monitors: &[Monitor], events: &[ActivityEvent]) -
 
 pub fn snapshot(shared: &Shared) -> Snapshot {
     let monitors = platform::enumerate_monitors();
-    let (config, paused, warning, started_at_ms) = {
+    let (config, paused, warning, autostart_error, started_at_ms) = {
         let state = shared.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        (state.config.clone(), state.paused, state.warning.clone(), state.started_at_ms)
+        (state.config.clone(), state.paused, state.warning.clone(), state.autostart_error.clone(), state.started_at_ms)
     };
     let events = shared.activity.lock().map(|e| e.clone()).unwrap_or_default();
     let config_file = store::config_path();
@@ -119,6 +120,7 @@ pub fn snapshot(shared: &Shared) -> Snapshot {
         paused,
         started_at_ms,
         autostart: crate::autostart::is_enabled(),
+        autostart_error,
         warning: warning.or_else(store::storage_warning),
         settings: SettingsView::from(&config.settings),
         paths: PathsView {
@@ -420,7 +422,19 @@ pub fn set_paused(paused: bool, app: AppHandle, shared: State<'_, Arc<Shared>>, 
 
 #[tauri::command]
 pub fn set_autostart(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
-    crate::autostart::set_enabled(enabled).map_err(|e| format!("开机启动设置没有保存：{e}"))?;
+    match crate::autostart::set_enabled(enabled) {
+        Ok(()) => {
+            shared.set_autostart_error(None);
+            crate::store::log_line(&format!("autostart {} by user pid={}", if enabled { "enabled" } else { "disabled" }, std::process::id()));
+        }
+        Err(error) => {
+            let message = format!("开机启动设置没有保存：{error}");
+            shared.set_autostart_error(Some(error));
+            crate::store::log_line(&format!("autostart change failed pid={}: {}", std::process::id(), message));
+            shared.notify_changed();
+            return Err(message);
+        }
+    }
     shared.notify_changed();
     Ok(())
 }

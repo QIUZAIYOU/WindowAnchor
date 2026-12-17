@@ -16,6 +16,7 @@ pub struct RuntimeState {
     pub paused: bool,
     /// Shown once after loading a damaged config. It is not written back to disk.
     pub warning: Option<String>,
+    pub autostart_error: Option<String>,
     pub started_at_ms: u64,
 }
 
@@ -30,7 +31,7 @@ pub struct Shared {
 impl Shared {
     pub fn new(config: Config, warning: Option<String>, activity: Vec<ActivityEvent>) -> Self {
         Self {
-            inner: Mutex::new(RuntimeState { config, paused: false, warning, started_at_ms: now_ms() }),
+            inner: Mutex::new(RuntimeState { config, paused: false, warning, autostart_error: None, started_at_ms: now_ms() }),
             activity: Mutex::new(activity),
             app: OnceLock::new(),
             exiting: AtomicBool::new(false),
@@ -74,6 +75,10 @@ impl Shared {
             state.warning = None;
         }
         self.notify_changed();
+    }
+
+    pub fn set_autostart_error(&self, error: Option<String>) {
+        if let Ok(mut state) = self.inner.lock() { state.autostart_error = error; }
     }
 
     pub fn is_paused(&self) -> bool {

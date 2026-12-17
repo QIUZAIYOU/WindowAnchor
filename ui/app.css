@@ -502,6 +502,7 @@ h1 { font-family: var(--font-display); font-size: 26px; line-height: 1.22; font-
 .auto-link { flex: 1; min-width: 12px; height: 1px; background: rgba(199,226,213,.20); position: relative; }
 .auto-link::after { content: ""; position: absolute; right: 0; top: -2px; width: 5px; height: 5px; border-top: 1px solid rgba(199,226,213,.46); border-right: 1px solid rgba(199,226,213,.46); transform: rotate(45deg); }
 .auto-foot { margin-top: 10px; color: #87A69A; font-size: 11px; line-height: 1.5; }
+.auto-foot.auto-error { color: #FFC1B5; }
 .settings-card { background: var(--surface); border: 1px solid #D9E3DD; border-radius: 15px; box-shadow: var(--shadow-sm); }
 .runtime-card { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 16px 20px 8px 22px; overflow: hidden; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 25px; }

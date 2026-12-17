@@ -272,7 +272,7 @@ pub async fn install_update(runtime: State<'_, UpdateRuntime>, shared: State<'_,
             // The updater exits this process after handing control to the NSIS installer.
             shared.exiting.store(true, Ordering::SeqCst);
             rt.busy.store(false, Ordering::SeqCst);
-            crate::store::log_line("update verified; installer launched");
+            crate::store::log_line(&format!("update verified; installer launched; session ended reason=update_installer pid={}", std::process::id()));
             rt.publish(&shared, current.clone());
             Ok(current)
         }
