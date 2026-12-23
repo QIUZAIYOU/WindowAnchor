@@ -39,6 +39,7 @@ pub struct SavedWindow {
 pub struct OpenProgram {
     pub exe: String,
     pub name: String,
+    pub arrange_supported: bool,
     pub monitor: MonitorKey,
     pub layout: Layout,
     pub window: SavedWindow,
@@ -69,7 +70,27 @@ pub struct Rule {
     pub recorded: Option<RecordedPlacement>,
     #[serde(default)]
     pub recorded_at_ms: u64,
+    /// Empty means no bottom fitting. Present means the bottom edge sits exactly this far above
+    /// the taskbar for an ordinary window. Value is physical pixels, not DIPs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom_margin: Option<i32>,
+    /// Present only on WeChat mini-program rules. Other programs never enter the arranger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrange: Option<ArrangeOptions>,
+    /// Per-rule switch for skipping in-app ads. Only WeChat mini-program rules can carry it.
+    #[serde(default)]
+    pub skip_ads: bool,
 }
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ArrangeOptions {
+    pub gap: i32,
+}
+
+pub const DEFAULT_ARRANGE_GAP: i32 = 20;
+pub const MAX_ARRANGE_GAP: i32 = 1000;
+/// Overflow may shrink the preferred tile to no less than half its width and height.
+pub const MIN_ARRANGE_SCALE: f64 = 0.5;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecordedPlacement {
@@ -202,6 +223,19 @@ pub struct Placement {
     pub maximized: bool,
     pub fallback_to_primary: bool,
     pub adapted: bool,
+    pub bottom_adjusted: bool,
+    pub arrangement_scaled: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ArrangementPlan {
+    pub placements: Vec<Placement>,
+    pub rows: i32,
+    pub cols: i32,
+    pub tile_w: i32,
+    pub tile_h: i32,
+    pub gap: i32,
+    pub scaled: bool,
 }
 
 fn find_target<'a>(rule: &Rule, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
@@ -224,7 +258,7 @@ pub fn connected_monitor<'a>(rule: &Rule, monitors: &'a [Monitor]) -> Option<&'a
 /// Turn the saved rule into an absolute normal-window rectangle on a currently connected display.
 /// With an unchanged display the saved pixels are used verbatim. With changed DPIs the apparent
 /// (logical) size is kept, and any configuration change is clamped to the current work area.
-pub fn compute_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement> {
+pub(crate) fn compute_base_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement> {
     if monitors.is_empty() {
         return None;
     }
@@ -248,6 +282,8 @@ pub fn compute_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement>
             maximized: rule.state == WindowState::Maximized,
             fallback_to_primary: false,
             adapted: false,
+            bottom_adjusted: false,
+            arrangement_scaled: false,
         });
     }
 
@@ -267,7 +303,33 @@ pub fn compute_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement>
         maximized: rule.state == WindowState::Maximized,
         fallback_to_primary,
         adapted: true,
+        bottom_adjusted: false,
+        arrangement_scaled: false,
     })
+}
+
+/// The single public placement entry: adapt to the live display, then apply the universal bottom
+/// margin to ordinary windows. Maximized windows ignore the margin because they fill the work area.
+pub fn compute_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement> {
+    let mut placement = compute_base_placement(rule, monitors)?;
+    let Some(margin) = rule.bottom_margin else { return Some(placement) };
+    if placement.maximized { return Some(placement); }
+    let work = placement.target.work;
+    let bottom = work.bottom - margin;
+    let height = bottom - placement.normal.top;
+    if height <= 0 || margin < 0 { return None; }
+    let ratio = height as f64 / placement.normal.height().max(1) as f64;
+    let mut width = ((placement.normal.width().max(1) as f64) * ratio).round().max(1.0) as i32;
+    // A topology change can make enlargement wider than the new screen. Preserve the exact
+    // bottom line and keep the whole window visible, flagging that the ratio had to be capped.
+    if width > work.width() { width = work.width(); placement.adapted = true; }
+    if width < 1 { return None; }
+    let mut left = placement.normal.left;
+    if left + width > work.right { left = work.right - width; }
+    left = left.clamp(work.left, work.right - width);
+    placement.normal = Rect { left, top: placement.normal.top, right: left + width, bottom };
+    placement.bottom_adjusted = true;
+    Some(placement)
 }
 
 /// Windows paths are case-insensitive. Stored identities omit the verbatim prefix so a path
@@ -310,6 +372,9 @@ mod tests {
             state: WindowState::Normal,
             recorded: Some(RecordedPlacement { monitor: m.key(), layout: m.layout(), window: SavedWindow { x, y, w, h }, state: WindowState::Normal }),
             recorded_at_ms: 1_700_000_000_000,
+            bottom_margin: None,
+            arrange: None,
+            skip_ads: false,
         }
     }
 

@@ -126,3 +126,66 @@ export function layoutPreview(monitors, { width, height, gap = 0 } = {}) {
   }
   return { scale, width: usedW, height: usedH, rectangles };
 }
+
+/**
+ * Preview mirror of the backend's universal bottom margin. Input/output are visible-frame pixels
+ * relative to the work area. A present margin scales around the configured top-left, possibly
+ * growing as well as shrinking, so the bottom lands exactly margin px above the taskbar.
+ */
+export function bottomFittedRect(rect, workWidth, workHeight, margin) {
+  const values = [rect?.x, rect?.y, rect?.w, rect?.h, workWidth, workHeight];
+  if (!values.every(Number.isSafeInteger) || workWidth <= 0 || workHeight <= 0 || rect.w <= 0 || rect.h <= 0 || rect.x < 0 || rect.y < 0 || rect.x + rect.w > workWidth || rect.y + rect.h > workHeight) return null;
+  if (margin == null) return { x: rect.x, y: rect.y, w: rect.w, h: rect.h, adjusted: false };
+  if (!Number.isSafeInteger(margin) || margin < 0) return null;
+  const height = workHeight - margin - rect.y;
+  if (height <= 0) return null;
+  let width = Math.max(1, Math.round(rect.w * height / rect.h));
+  if (width > workWidth) width = workWidth;
+  let x = rect.x;
+  if (x + width > workWidth) x = workWidth - width;
+  x = Math.min(Math.max(0, x), workWidth - width);
+  return { x, y: rect.y, w: width, h: height, adjusted: true };
+}
+
+/**
+ * Presentation-only mirror of the mini-program arranger, used for the illustrative grid. The
+ * Rust planner remains authoritative for real windows. Returns null when nothing legal fits.
+ */
+export function planMiniGrid({ tile, workWidth, workHeight, gap, margin = null, count = 3 }) {
+  if (!tile || ![tile.x, tile.y, tile.w, tile.h, workWidth, workHeight, gap, count].every(Number.isSafeInteger) || !(count >= 1 && count <= 100) || gap < 0) return null;
+  const preferred = bottomFittedRect(tile, workWidth, workHeight, margin);
+  if (!preferred) return null;
+  const areaH = workHeight - (margin ?? 0);
+  if (areaH <= 0) return null;
+  let best = null;
+  for (let rows = 1; rows <= count; rows++) {
+    const cols = Math.ceil(count / rows);
+    const gapsW = (cols - 1) * gap, gapsH = (rows - 1) * gap;
+    if (gapsW >= workWidth || gapsH >= areaH) continue;
+    const maxW = Math.floor((workWidth - gapsW) / cols), maxH = Math.floor((areaH - gapsH) / rows);
+    if (maxW <= 0 || maxH <= 0) continue;
+    const scale = Math.min(1, maxW / preferred.w, maxH / preferred.h);
+    if (scale + 1e-9 < 0.5) continue;
+    const tileW = Math.min(maxW, Math.max(1, Math.round(preferred.w * scale)));
+    const tileH = Math.min(maxH, Math.max(1, Math.round(preferred.h * scale)));
+    if (!best || scale > best.scale + 1e-9 || (Math.abs(scale - best.scale) <= 1e-9 && rows < best.rows)) best = { scale, rows, cols, tileW, tileH };
+  }
+  if (!best) return null;
+  const { rows, cols, tileW, tileH } = best;
+  const totalW = cols * tileW + (cols - 1) * gap, totalH = rows * tileH + (rows - 1) * gap;
+  const cells = [];
+  for (let index = 0; index < count; index++) {
+    let x, y;
+    if (margin != null) {
+      const bottom = workHeight - margin;
+      const rowFromBottom = Math.floor(index / cols), col = index % cols;
+      x = Math.min(preferred.x, workWidth - totalW) + col * (tileW + gap);
+      y = bottom - tileH - rowFromBottom * (tileH + gap);
+    } else {
+      x = Math.min(Math.max(0, preferred.x), workWidth - totalW) + (index % cols) * (tileW + gap);
+      y = Math.min(Math.max(0, preferred.y), workHeight - totalH) + Math.floor(index / cols) * (tileH + gap);
+    }
+    cells.push({ x, y, w: tileW, h: tileH });
+  }
+  return { rows, cols, gap, tileW, tileH, scaled: tileW < preferred.w || tileH < preferred.h, bottomAnchored: margin != null, cells };
+}

@@ -1,5 +1,5 @@
 use crate::activity::ActivityEvent;
-use crate::model::{connected_monitor, compute_placement, exe_key, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, WindowState, CONFIG_VERSION};
+use crate::model::{connected_monitor, compute_placement, exe_key, ArrangeOptions, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, WindowState, CONFIG_VERSION, MAX_ARRANGE_GAP};
 use crate::platform;
 use crate::program;
 use crate::state::{now_ms, Shared};
@@ -49,6 +49,8 @@ pub struct EffectiveView {
     pub fallback: bool,
     pub adapted: bool,
     pub maximized: bool,
+    pub bottom_adjusted: bool,
+    pub arrangement_scaled: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -63,6 +65,10 @@ pub struct RuleView {
     pub state: WindowState,
     pub recorded: Option<RecordedPlacement>,
     pub recorded_at_ms: u64,
+    pub bottom_margin: Option<i32>,
+    pub arrange: Option<ArrangeOptions>,
+    pub skip_ads: bool,
+    pub arrange_supported: bool,
     pub connected: bool,
     pub effective: Option<EffectiveView>,
     pub last_event: Option<ActivityEvent>,
@@ -94,11 +100,14 @@ fn view_rules(config: &Config, monitors: &[Monitor], events: &[ActivityEvent]) -
             local_y: p.normal.top - p.target.work.top,
             left: p.normal.left, top: p.normal.top, width: p.normal.width(), height: p.normal.height(),
             fallback: p.fallback_to_primary, adapted: p.adapted, maximized: p.maximized,
+            bottom_adjusted: p.bottom_adjusted, arrangement_scaled: p.arrangement_scaled,
         });
         let last_event = events.iter().rev().find(|e| e.exe == rule.exe).cloned();
         RuleView {
             exe: rule.exe.clone(), name: program::display_name(&rule.exe), enabled: rule.enabled, monitor: rule.monitor.clone(), layout: rule.layout.clone(), window: rule.window, state: rule.state,
-            recorded: rule.recorded.clone(), recorded_at_ms: rule.recorded_at_ms, connected, effective, last_event,
+            recorded: rule.recorded.clone(), recorded_at_ms: rule.recorded_at_ms,
+            bottom_margin: rule.bottom_margin, arrange: rule.arrange, skip_ads: rule.skip_ads, arrange_supported: program::category(&rule.exe).is_some(),
+            connected, effective, last_event,
         }
     }).collect()
 }
@@ -173,6 +182,12 @@ pub struct RuleInput {
     pub y: i32,
     pub w: i32,
     pub h: i32,
+    #[serde(default, rename = "bottomMargin")]
+    pub bottom_margin: Option<i32>,
+    #[serde(default)]
+    pub arrange: Option<ArrangeOptions>,
+    #[serde(default, rename = "skipAds")]
+    pub skip_ads: bool,
 }
 
 fn same_monitor_key(a: &MonitorKey, b: &MonitorKey) -> bool {
@@ -208,6 +223,17 @@ fn validate_geometry(layout: &Layout, state: WindowState, x: i32, y: i32, w: i32
     Ok(SavedWindow { x, y, w, h })
 }
 
+fn validate_bottom_margin(layout: &Layout, y: i32, w: i32, h: i32, margin: i32) -> Result<(), String> {
+    if margin < 0 { return Err("bottomMargin: 底边距必须是不小于 0 的整数；留空表示不启用。".into()); }
+    let available = layout.work_h - margin - y;
+    if available < 1 { return Err("bottomMargin: 这个底边距没有给窗口留下可用高度，请减小底边距或上移 Y。".into()); }
+    let width = (w as f64 * available as f64 / h.max(1) as f64).round().max(1.0);
+    if width > layout.work_w as f64 {
+        return Err("bottomMargin: 按比例缩放后窗口会比屏幕还宽，请减小底边距或调整窗口宽高。".into());
+    }
+    Ok(())
+}
+
 fn build_rule(input: &RuleInput, existing: Option<&Rule>, monitors: &[Monitor]) -> Result<Rule, String> {
     let exe = exe_key(&input.exe);
     if exe.is_empty() { return Err("exe: 读不到程序路径。".into()); }
@@ -216,12 +242,24 @@ fn build_rule(input: &RuleInput, existing: Option<&Rule>, monitors: &[Monitor]) 
     }
     let (monitor, layout) = resolve_target(&input.monitor, existing, monitors)?;
     let window = validate_geometry(&layout, input.state, input.x, input.y, input.w, input.h)?;
+    if let Some(margin) = input.bottom_margin {
+        validate_bottom_margin(&layout, window.y, window.w, window.h, margin)?;
+    }
+    let mini_program = program::category(&exe).is_some();
+    let arrange = if mini_program { input.arrange } else { None };
+    let skip_ads = mini_program && input.skip_ads;
+    if let Some(options) = arrange {
+        if !(0..=MAX_ARRANGE_GAP).contains(&options.gap) {
+            return Err(format!("gap: 窗口间距必须是 0 到 {MAX_ARRANGE_GAP} 之间的整数。"));
+        }
+    }
     let recorded_db = input.name.trim();
     let name = if recorded_db.is_empty() { program::display_name(&exe) } else { recorded_db.chars().take(120).collect() };
     let mut rule = Rule {
         exe: exe.clone(), name, enabled: existing.map(|r| r.enabled).unwrap_or(true),
         monitor, layout, window, state: input.state,
         recorded: None, recorded_at_ms: now_ms(),
+        bottom_margin: input.bottom_margin, arrange, skip_ads,
     };
     match existing {
         Some(old) => {
@@ -292,10 +330,11 @@ pub fn update_rule(exe: String, input: RuleInput, shared: State<'_, Arc<Shared>>
     })
 }
 
-fn input_from_program(program: &crate::model::OpenProgram) -> RuleInput {
+fn input_from_program(program: &crate::model::OpenProgram, old: &Rule) -> RuleInput {
     RuleInput {
         exe: program.exe.clone(), name: program.name.clone(), monitor: program.monitor.clone(), state: program.state,
         x: program.window.x, y: program.window.y, w: program.window.w, h: program.window.h,
+        bottom_margin: old.bottom_margin, arrange: old.arrange, skip_ads: old.skip_ads,
     }
 }
 
@@ -303,7 +342,7 @@ fn save_current_snapshot(config: &mut Config, exe: &str, program: &crate::model:
     let exe = exe_key(exe);
     let index = config.rules.iter().position(|r| r.exe == exe).ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
     let old = config.rules[index].clone();
-    let updated = build_rule(&input_from_program(program), Some(&old), monitors)?;
+    let updated = build_rule(&input_from_program(program, &old), Some(&old), monitors)?;
     config.rules[index] = updated;
     Ok(())
 }
@@ -449,6 +488,22 @@ pub fn set_auto_check_updates(enabled: bool, shared: State<'_, Arc<Shared>>) -> 
     mutate(shared.inner(), |config| { config.settings.auto_check_updates = enabled; Ok(()) })
 }
 
+/// Per-rule switch: only a WeChat mini-program rule may carry it. Ordinary rules are rejected so
+/// the UI can never turn it on for another program.
+#[tauri::command]
+pub fn set_rule_skip_ads(exe: String, enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    let exe = exe_key(&exe);
+    mutate(shared.inner(), |config| {
+        let rule = config.rules.iter_mut().find(|r| r.exe == exe)
+            .ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
+        if program::category(&rule.exe).is_none() {
+            return Err("只有微信小程序规则才能开启跳过广告。".into());
+        }
+        rule.skip_ads = enabled;
+        Ok(())
+    })
+}
+
 #[tauri::command]
 pub fn dismiss_warning(shared: State<'_, Arc<Shared>>) {
     shared.dismiss_warning();
@@ -549,7 +604,7 @@ mod tests {
         Monitor { device_path: device.into(), hardware_key: None, label: "Test".into(), bounds: Rect { left: 0, top: 0, right: w, bottom: h }, work: Rect { left: 0, top: 0, right: w, bottom: h - 40 }, dpi: 96, rotation: 1, primary: true }
     }
     fn input(mon: &Monitor, x: i32, y: i32, w: i32, h: i32) -> RuleInput {
-        RuleInput { exe: "C:\\Apps\\Demo.EXE".into(), name: "Demo".into(), monitor: mon.key(), state: WindowState::Normal, x, y, w, h }
+        RuleInput { exe: "C:\\Apps\\Demo.EXE".into(), name: "Demo".into(), monitor: mon.key(), state: WindowState::Normal, x, y, w, h, bottom_margin: None, arrange: None, skip_ads: false }
     }
 
     #[test]
@@ -601,11 +656,12 @@ mod tests {
     fn save_current_snapshot_updates_placement_and_preserves_rule_metadata() {
         let a = monitor("A", 1920, 1080);
         let mut b = monitor("B", 2560, 1440); b.primary = false;
-        let old = build_rule(&input(&a, 100, 80, 800, 600), None, &[a.clone()]).unwrap();
+        let mut old = build_rule(&input(&a, 100, 80, 800, 600), None, &[a.clone()]).unwrap();
+        old.bottom_margin = Some(40);
         let untouched = build_rule(&RuleInput { exe: "C:\\Apps\\Other.EXE".into(), ..input(&a, 10, 20, 700, 500) }, None, &[a.clone()]).unwrap();
         let mut config = Config { version: CONFIG_VERSION, rules: vec![old.clone(), untouched.clone()], settings: Settings::default() };
         config.rules[0].enabled = false;
-        let snapshot = crate::model::OpenProgram { exe: old.exe.clone(), name: "ignored live name".into(), monitor: b.key(), layout: b.layout(), window: SavedWindow { x: 200, y: 120, w: 1000, h: 700 }, state: WindowState::Maximized, minimized: false };
+        let snapshot = crate::model::OpenProgram { exe: old.exe.clone(), name: "ignored live name".into(), arrange_supported: false, monitor: b.key(), layout: b.layout(), window: SavedWindow { x: 200, y: 120, w: 1000, h: 700 }, state: WindowState::Maximized, minimized: false };
         save_current_snapshot(&mut config, &old.exe, &snapshot, &[a.clone(), b.clone()]).unwrap();
         let saved = config.rules[0].clone();
         assert_eq!(saved.window, snapshot.window);
@@ -615,6 +671,7 @@ mod tests {
         assert_eq!(saved.name, old.name);
         assert!(!saved.enabled, "saving a placement does not re-enable a disabled rule");
         assert_eq!(saved.recorded, old.recorded, "the original captured snapshot stays available");
+        assert_eq!(saved.bottom_margin, Some(40), "bottom margin is policy metadata, not overwritten by a live snapshot");
         assert_eq!(config.rules[1], untouched);
         assert!(save_current_snapshot(&mut config, "c:\\apps\\missing.exe", &snapshot, &[a.clone(), b.clone()]).is_err());
         assert_eq!(config.rules[0], saved);
@@ -627,5 +684,75 @@ mod tests {
         let clamped = fit_capture(Rule { window: SavedWindow { x: -90, y: 900, w: 2400, h: 900 }, ..raw });
         assert_eq!(clamped.window, SavedWindow { x: 0, y: 140, w: 1920, h: 900 });
         assert_eq!(clamped.recorded.as_ref().unwrap().window, clamped.window);
+    }
+
+    #[test]
+    fn new_layout_options_are_validated_and_arrangement_is_mini_program_only() {
+        let m = monitor("A", 1920, 1080);
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let mut mini = input(&m, 100, 80, 800, 600);
+        mini.exe = runtime.into();
+        mini.bottom_margin = Some(40);
+        mini.arrange = Some(ArrangeOptions { gap: 20 });
+        let saved = build_rule(&mini, None, &[m.clone()]).unwrap();
+        assert_eq!(saved.bottom_margin, Some(40));
+        assert_eq!(saved.arrange, Some(ArrangeOptions { gap: 20 }));
+        assert!(program::category(&saved.exe).is_some());
+
+        let mut ordinary = input(&m, 100, 80, 800, 600);
+        ordinary.arrange = Some(ArrangeOptions { gap: 20 });
+        let saved = build_rule(&ordinary, None, &[m.clone()]).unwrap();
+        assert_eq!(saved.arrange, None, "other programs never receive arrangement even if a request includes it");
+
+        for margin in [-1, 960] {
+            let mut bad = input(&m, 100, 80, 800, 600);
+            bad.bottom_margin = Some(margin);
+            let error = build_rule(&bad, None, &[m.clone()]).unwrap_err();
+            assert!(error.starts_with("bottomMargin:"), "{margin}: {error}");
+        }
+        let mut too_wide = input(&m, 0, 300, 1800, 600);
+        too_wide.bottom_margin = Some(0);
+        assert!(build_rule(&too_wide, None, &[m.clone()]).unwrap_err().starts_with("bottomMargin:"));
+        for gap in [-1, 1001] {
+            mini.arrange = Some(ArrangeOptions { gap });
+            let error = build_rule(&mini, None, &[m.clone()]).unwrap_err();
+            assert!(error.starts_with("gap:"), "{gap}: {error}");
+        }
+        mini.arrange = Some(ArrangeOptions { gap: 0 });
+        assert_eq!(build_rule(&mini, None, &[m.clone()]).unwrap().arrange.unwrap().gap, 0);
+    }
+
+    #[test]
+    fn skip_ads_is_kept_only_on_wechat_mini_program_rules() {
+        let m = monitor("A", 1920, 1080);
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let mut mini = input(&m, 100, 80, 800, 600);
+        mini.exe = runtime.into();
+        mini.skip_ads = true;
+        let saved = build_rule(&mini, None, &[m.clone()]).unwrap();
+        assert!(saved.skip_ads, "a mini-program rule keeps the ad-skip switch");
+
+        let mut ordinary = input(&m, 100, 80, 800, 600);
+        ordinary.skip_ads = true;
+        let saved = build_rule(&ordinary, None, &[m.clone()]).unwrap();
+        assert!(!saved.skip_ads, "other programs never receive the ad-skip switch even if a request includes it");
+    }
+
+    #[test]
+    fn saving_a_live_snapshot_preserves_mini_program_arrangement_settings() {
+        let a = monitor("A", 1920, 1080);
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let mut input = input(&a, 100, 80, 800, 600);
+        input.exe = runtime.into();
+        input.bottom_margin = Some(40);
+        input.arrange = Some(ArrangeOptions { gap: 24 });
+        let old = build_rule(&input, None, &[a.clone()]).unwrap();
+        let mut config = Config { version: CONFIG_VERSION, rules: vec![old.clone()], settings: Settings::default() };
+        let snapshot = crate::model::OpenProgram { exe: old.exe.clone(), name: "微信小程序".into(), arrange_supported: true, monitor: a.key(), layout: a.layout(), window: SavedWindow { x: 200, y: 100, w: 900, h: 500 }, state: WindowState::Normal, minimized: false };
+        save_current_snapshot(&mut config, &old.exe, &snapshot, &[a]).unwrap();
+        let saved = &config.rules[0];
+        assert_eq!(saved.window, snapshot.window);
+        assert_eq!(saved.arrange, Some(ArrangeOptions { gap: 24 }));
+        assert_eq!(saved.bottom_margin, Some(40));
     }
 }

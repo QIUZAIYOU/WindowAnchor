@@ -16,6 +16,8 @@ pub enum Outcome {
     Degraded,
     /// Could not place the window after the bounded retries.
     Failed,
+    /// A WeChat mini-program ad was skipped or closed.
+    Skipped,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

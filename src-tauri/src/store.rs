@@ -673,6 +673,9 @@ mod tests {
                 state: WindowState::Normal,
                 recorded: Some(RecordedPlacement { monitor: MonitorKey { device_path: "path".into(), hardware_key: None, label: "Screen".into() }, layout: Layout { dpi: 96, rotation: 1, width: 1920, height: 1080, work_x: 0, work_y: 0, work_w: 1920, work_h: 1040 }, window: SavedWindow { x: 1, y: 2, w: 300, h: 400 }, state: WindowState::Normal }),
                 recorded_at_ms: 1_700_000_000_000,
+                bottom_margin: None,
+                arrange: None,
+                skip_ads: false,
             }],
             settings: Settings::default(),
         }

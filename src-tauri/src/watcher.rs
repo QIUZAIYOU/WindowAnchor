@@ -54,11 +54,13 @@ struct Candidate { id: WindowInstance, exe: String }
 struct Tracker {
     seen: HashSet<WindowInstance>,
     live: HashMap<String, HashSet<WindowInstance>>,
+    /// Windows that were active (visible or minimized) in the previous observation.
+    active: HashSet<WindowInstance>,
 }
 
 impl Tracker {
     fn new(initial: Vec<WindowInstance>) -> Self {
-        Self { seen: initial.into_iter().collect(), live: HashMap::new() }
+        Self { seen: initial.into_iter().collect(), live: HashMap::new(), active: HashSet::new() }
     }
 
     fn add_live(&mut self, id: WindowInstance, exe: String) {
@@ -67,6 +69,7 @@ impl Tracker {
 
     fn prime(&mut self, active: Vec<Observed>) {
         for item in active {
+            self.active.insert(item.id);
             self.seen.insert(item.id);
             self.add_live(item.id, item.exe);
         }
@@ -75,6 +78,7 @@ impl Tracker {
     /// An explicit apply owns this window. Registering it as seen and live prevents the next
     /// observation from treating it as a fresh automatic candidate or starting a session twice.
     fn claim_manual(&mut self, id: WindowInstance, exe: String) {
+        self.active.insert(id);
         self.seen.insert(id);
         self.add_live(id, exe);
     }
@@ -88,8 +92,19 @@ impl Tracker {
         for set in self.live.values_mut() { set.retain(|id| alive.contains(id)); }
         self.live.retain(|_, set| !set.is_empty());
         let mut candidates = Vec::new();
+        let mut active_now = HashSet::new();
         for item in active {
             if !alive.contains(&item.id) { continue; }
+            active_now.insert(item.id);
+            if crate::program::category(&item.exe).is_some() {
+                // The mini-program runtime stays resident and may reuse hidden windows. For this
+                // category every newly shown window is a new opening; minimize/restore stays active.
+                let newly_shown = !self.active.contains(&item.id);
+                self.seen.insert(item.id);
+                self.add_live(item.id, item.exe.clone());
+                if newly_shown { candidates.push(Candidate { id: item.id, exe: item.exe }); }
+                continue;
+            }
             if self.seen.contains(&item.id) {
                 // A window that existed at baseline but was hidden can become visible later. It joins
                 // the live session so it is not handled, and neither is a second window of that app.
@@ -103,7 +118,63 @@ impl Tracker {
             self.add_live(item.id, item.exe.clone());
             if starts_session { candidates.push(Candidate { id: item.id, exe: item.exe }); }
         }
+        self.active = active_now;
         candidates
+    }
+}
+
+/// Stable opening order for the one auto-arranged runtime. It is watcher state, never persisted:
+/// a restart or pause seeds from the currently open windows and waits for the next opening.
+#[derive(Default)]
+struct ArrangementSession {
+    exe: Option<String>,
+    order: Vec<WindowInstance>,
+    started: bool,
+}
+
+impl ArrangementSession {
+    fn reset(&mut self) {
+        self.exe = None;
+        self.order.clear();
+        self.started = false;
+    }
+
+    /// Returns true only for a new opening or a membership loss after arrangement has started.
+    /// Ordinary placement, moving, minimizing and restoring never request a re-layout.
+    fn observe(&mut self, exe: &str, active: &[Observed], alive: &HashSet<WindowInstance>, new_candidate: bool) -> bool {
+        if self.exe.as_deref() != Some(exe) {
+            self.reset();
+            self.exe = Some(exe.to_string());
+            for item in active {
+                if item.exe == exe && alive.contains(&item.id) { self.order.push(item.id); }
+            }
+            return false;
+        }
+        let before = self.order.clone();
+        self.order.retain(|id| alive.contains(id) && active.iter().any(|item| item.exe == exe && item.id == *id));
+        for item in active {
+            if item.exe == exe && alive.contains(&item.id) && !self.order.contains(&item.id) { self.order.push(item.id); }
+        }
+        if self.order.is_empty() {
+            self.started = false;
+            return false;
+        }
+        if new_candidate {
+            self.started = true;
+            return true;
+        }
+        if self.started && self.order != before { return true; }
+        false
+    }
+
+    fn begin_manual(&mut self, exe: &str, target: WindowInstance, active: &[Observed]) {
+        if self.exe.as_deref() != Some(exe) { self.reset(); self.exe = Some(exe.to_string()); }
+        self.order.retain(|id| *id != target && active.iter().any(|item| item.exe == exe && item.id == *id));
+        self.order.insert(0, target);
+        for item in active {
+            if item.exe == exe && !self.order.contains(&item.id) { self.order.push(item.id); }
+        }
+        self.started = true;
     }
 }
 
@@ -130,32 +201,67 @@ fn run(shared: Arc<Shared>, manual: mpsc::Receiver<ManualRequest>) {
     let signal = platform::window_event_signal();
     let _event_hook = platform::start_window_event_hook();
     let mut tracker: Option<Tracker> = None;
+    let mut arrangement = ArrangementSession::default();
     let mut exe_cache: HashMap<WindowInstance, String> = HashMap::new();
     loop {
         // Manual requests are handled even while paused and before observing new windows, so a
         // just-opened target can be claimed without the automatic path also applying to it.
         for request in manual.try_iter() {
-            let result = fulfill_manual(&request.exe, tracker.as_mut(), &shared);
+            let result = fulfill_manual(&request.exe, tracker.as_mut(), &mut arrangement, &shared);
             let _ = request.reply.send(result);
         }
         if shared.inner.lock().map(|s| s.paused).unwrap_or(false) {
             tracker = None;
+            arrangement.reset();
             exe_cache.clear();
             signal.wait(Duration::from_millis(500));
             continue;
         }
         if tracker.is_none() {
             tracker = Some(build_baseline(&mut exe_cache));
+            arrangement.reset();
         }
         // Window events and manual requests wake this immediately; the timed sweep covers a missed hook.
         signal.wait(SWEEP);
-        if shared.inner.lock().map(|s| s.paused).unwrap_or(false) { tracker = None; continue; }
+        if shared.inner.lock().map(|s| s.paused).unwrap_or(false) { tracker = None; arrangement.reset(); continue; }
         let Some(state) = tracker.as_mut() else { continue };
         let active = observed_active(&mut exe_cache);
         let alive: HashSet<WindowInstance> = state.tracked_ids().into_iter().chain(active.iter().map(|o| o.id))
             .filter(platform::same_window_alive).collect();
         exe_cache.retain(|id, _| alive.contains(id));
-        for candidate in state.observe(active, &alive) {
+        let candidates = state.observe(active.clone(), &alive);
+        let auto_rule = shared.inner.lock().ok().and_then(|s| {
+            s.config.rules.iter().find(|r| r.enabled && crate::arrangement::arrangement_gap(r).is_some()).cloned()
+        });
+        let mut arranged_exe: Option<String> = None;
+        if let Some(rule) = auto_rule {
+            let new_candidate = candidates.iter().any(|candidate| candidate.exe == rule.exe);
+            if arrangement.observe(&rule.exe, &active, &alive, new_candidate) {
+                if new_candidate {
+                    // A just-shown Chromium window may still be settling. Wait boundedly for each
+                    // new trigger before reading all members again for one group layout.
+                    for candidate in candidates.iter().filter(|candidate| candidate.exe == rule.exe) {
+                        if !settle_new_window(candidate.id.hwnd) {
+                            crate::store::log_line(&format!("{} -> abandoned before arrangement: hidden, minimized or closed", rule.exe));
+                        }
+                    }
+                    let fresh = observed_active(&mut exe_cache);
+                    let _ = arrangement.observe(&rule.exe, &fresh, &alive, false);
+                }
+                if !arrangement.order.is_empty() {
+                    match arrange_group(&rule, &arrangement.order, &shared) {
+                        Err(message) => record_failure(&rule, &message, &shared),
+                        Ok(None) => crate::store::log_line(&format!("{} -> arrangement abandoned: windows are no longer available", rule.exe)),
+                        Ok(Some(_)) => {}
+                    }
+                }
+            }
+            arranged_exe = Some(rule.exe);
+        } else {
+            arrangement.reset();
+        }
+        for candidate in candidates {
+            if arranged_exe.as_deref() == Some(candidate.exe.as_str()) { continue; }
             let rule = shared.inner.lock().ok().and_then(|s| {
                 s.config.rules.iter().find(|r| r.enabled && r.exe == candidate.exe).cloned()
             });
@@ -164,7 +270,7 @@ fn run(shared: Arc<Shared>, manual: mpsc::Receiver<ManualRequest>) {
     }
 }
 
-fn fulfill_manual(exe: &str, tracker: Option<&mut Tracker>, shared: &Shared) -> Result<ApplyReport, String> {
+fn fulfill_manual(exe: &str, tracker: Option<&mut Tracker>, arrangement: &mut ArrangementSession, shared: &Shared) -> Result<ApplyReport, String> {
     let rule = shared.inner.lock().map_err(|_| "程序状态暂时不可用，请重试。".to_string())?
         .config.rules.iter().find(|r| r.exe == exe).cloned()
         .ok_or_else(|| "这条规则已经不在列表里，请刷新后重试。".to_string())?;
@@ -173,6 +279,13 @@ fn fulfill_manual(exe: &str, tracker: Option<&mut Tracker>, shared: &Shared) -> 
     if !platform::same_window_alive(&target) {
         return Err("目标窗口在应用前已经关闭或隐藏，没有进行调整。".into());
     }
+    if crate::arrangement::arrangement_gap(&rule).is_some() {
+        let mut cache = HashMap::new();
+        let active = observed_active(&mut cache);
+        arrangement.begin_manual(exe, target, &active);
+        return arrange_group(&rule, &arrangement.order, shared)?.ok_or_else(|| "目标窗口在应用前已经关闭或隐藏，没有进行调整。".into());
+    }
+    arrangement.reset();
     match apply_window_once(target.hwnd, &rule, shared, true) {
         Err(message) => { record_failure(&rule, &message, shared); Err(message) }
         Ok(Some(report)) => Ok(report),
@@ -221,21 +334,26 @@ fn record_failure(rule: &Rule, message: &str, shared: &Shared) {
     shared.record_event(ActivityEvent::new(now_ms(), &rule.exe, &rule.name, Outcome::Failed, None, None, None, message.to_string()));
 }
 
-fn position_candidate(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Option<ApplyReport>, String> {
-    // Only a newly opened window waits briefly for its own startup layout to settle. Known windows
-    // never enter this path, so restoring or moving them costs no waits and no Win32 writes.
+/// Bounded wait for a newly opened window's own startup animation. It never moves a window.
+fn settle_new_window(hwnd: isize) -> bool {
     let settle_started = Instant::now();
     let mut previous_rect = None;
     let mut stable_ticks = 0u8;
     loop {
-        if !platform::is_app_window(hwnd) {
-            crate::store::log_line(&format!("{} -> abandoned before placement: hidden, minimized or closed", rule.exe));
-            return Ok(None);
-        }
-        let Some(rect) = platform::window_rect(hwnd) else { return Ok(None) };
+        if !platform::is_app_window(hwnd) { return false; }
+        let Some(rect) = platform::window_rect(hwnd) else { return false };
         if previous_rect == Some(rect) { stable_ticks += 1; } else { previous_rect = Some(rect); stable_ticks = 0; }
-        if stable_ticks >= 2 || settle_started.elapsed() >= SETTLE_LIMIT { break; }
+        if stable_ticks >= 2 || settle_started.elapsed() >= SETTLE_LIMIT { return true; }
         thread::sleep(SETTLE_TICK);
+    }
+}
+
+fn position_candidate(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Option<ApplyReport>, String> {
+    // Only a newly opened window waits briefly for its own startup layout to settle. Known windows
+    // never enter this path, so restoring or moving them costs no waits and no Win32 writes.
+    if !settle_new_window(hwnd) {
+        crate::store::log_line(&format!("{} -> abandoned before placement: hidden, minimized or closed", rule.exe));
+        return Ok(None);
     }
 
     // If the user minimized or closed it while startup settled, do not bring it back.
@@ -245,17 +363,23 @@ fn position_candidate(hwnd: isize, rule: &Rule, shared: &Shared) -> Result<Optio
 /// Apply a saved rule to one existing window at most once. The same state-aware decision serves
 /// automatic starts and explicit requests; verification never writes and nothing is retried.
 fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimized: bool) -> Result<Option<ApplyReport>, String> {
+    let monitors = platform::enumerate_monitors();
+    let Some(placement) = compute_placement(rule, &monitors) else {
+        return Err("当前没有可用的显示器，或规则里的窗口大小无效".into());
+    };
+    apply_planned_once(hwnd, rule, &placement, shared, restore_minimized, false, true)
+}
+
+/// Shared state-aware write and verification for one planned rectangle. Arrangement suppresses the
+/// per-window events and records one aggregate instead; ordinary rules keep their existing events.
+fn apply_planned_once(hwnd: isize, rule: &Rule, placement: &crate::model::Placement, shared: &Shared, restore_minimized: bool, arranged: bool, record_event: bool) -> Result<Option<ApplyReport>, String> {
     let available = platform::is_app_window(hwnd) || (restore_minimized && platform::is_minimized(hwnd));
     if !available {
         crate::store::log_line(&format!("{} -> abandoned before placement: window is no longer available", rule.exe));
         return Ok(None);
     }
-    let monitors = platform::enumerate_monitors();
-    let Some(placement) = compute_placement(rule, &monitors) else {
-        return Err("当前没有可用的显示器，或规则里的窗口大小无效".into());
-    };
     let was_minimized = restore_minimized && platform::is_minimized(hwnd);
-    let written = if restore_minimized { platform::restore_and_apply_placement(hwnd, &placement) } else { platform::apply_placement(hwnd, &placement) };
+    let written = if restore_minimized { platform::restore_and_apply_placement(hwnd, placement) } else { platform::apply_placement(hwnd, placement) };
     match written {
         Ok(platform::ApplyOutcome::Unchanged) if was_minimized => {
             if !platform::is_minimized(hwnd) { return Err("窗口的位置已经符合规则，但没有保持最小化".into()); }
@@ -272,13 +396,21 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimize
             if was_minimized {
                 // The window never left the minimized state. Verify the stored restore geometry and
                 // whether Windows will restore it ordinary or maximized instead of flashing it first.
-                if !platform::minimized_placement_matches(hwnd, &placement) {
+                if !platform::minimized_placement_matches(hwnd, placement) {
                     return Err("应用保存了窗口位置，但核对时窗口已不保持最小化或还原状态不符".into());
                 }
-            } else if !platform::placement_matches(hwnd, &placement) {
+            } else if !platform::placement_matches(hwnd, placement) {
                 return Err("应用保留了自己的位置或大小，未再次干预".into());
             }
-            let (result, outcome, how) = if placement.fallback_to_primary {
+            let (result, outcome, how) = if arranged {
+                if placement.fallback_to_primary {
+                    (ApplyResult::Degraded, Outcome::Degraded, "目标显示器未连接，已用主屏工作区自动排列")
+                } else if placement.adapted || placement.arrangement_scaled {
+                    (ApplyResult::Adapted, Outcome::Adapted, "已按可用空间自动排列并等比缩小")
+                } else {
+                    (ApplyResult::Placed, Outcome::Placed, "已自动排列")
+                }
+            } else if placement.fallback_to_primary {
                 (ApplyResult::Degraded, Outcome::Degraded, "目标显示器未连接，已放到主屏并收进工作区")
             } else if placement.adapted {
                 (ApplyResult::Adapted, Outcome::Adapted, "显示器布局已变化，已换算并收进工作区")
@@ -289,11 +421,13 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimize
             };
             let message = if was_minimized {
                 let action = if placement.fallback_to_primary {
-                    "目标显示器未连接，已按主屏工作区保存还原位置，窗口保持最小化"
-                } else if placement.adapted {
-                    "显示器布局已变化，已换算并收进工作区，窗口保持最小化"
+                    if arranged { "目标显示器未连接，已按主屏工作区更新排列还原位置，窗口保持最小化" } else { "目标显示器未连接，已按主屏工作区保存还原位置，窗口保持最小化" }
+                } else if placement.adapted || placement.arrangement_scaled {
+                    if arranged { "已按可用空间更新排列还原位置和大小，窗口保持最小化" } else { "显示器布局已变化，已换算并收进工作区，窗口保持最小化" }
                 } else if placement.maximized {
                     "已按最大化规则更新还原位置，窗口保持最小化"
+                } else if arranged {
+                    "已按排列位置更新还原位置和大小，窗口保持最小化"
                 } else {
                     "已按规则更新还原位置和大小，窗口保持最小化"
                 };
@@ -302,12 +436,65 @@ fn apply_window_once(hwnd: isize, rule: &Rule, shared: &Shared, restore_minimize
                 format!("{how}：{}", placement.target.label)
             };
             crate::store::log_line(&format!("{} -> {} [{}x{} @ {},{}]", rule.exe, message, placement.normal.width(), placement.normal.height(), placement.normal.left, placement.normal.top));
-            let event = ActivityEvent::new(now_ms(), &rule.exe, &rule.name, outcome, Some(placement.target.label.clone()), Some(placement.normal.width()), Some(placement.normal.height()), message.clone());
-            shared.record_event(event);
+            if record_event {
+                let event = ActivityEvent::new(now_ms(), &rule.exe, &rule.name, outcome, Some(placement.target.label.clone()), Some(placement.normal.width()), Some(placement.normal.height()), message.clone());
+                shared.record_event(event);
+            }
             Ok(Some(ApplyReport { outcome: result, message, restored: false, reminimized: was_minimized }))
         }
         Err(reason) => Err(format!("未能应用：{reason}")),
     }
+}
+
+/// Lay out every active member in stable order and report one aggregate. A plan is complete before
+/// the first Win32 write, so capacity/geometry failures never partially rearrange the group.
+fn arrange_group(rule: &Rule, order: &[WindowInstance], shared: &Shared) -> Result<Option<ApplyReport>, String> {
+    let monitors = platform::enumerate_monitors();
+    let plan = crate::arrangement::plan_arrangement(rule, &monitors, order.len())?;
+    let label = plan.placements.first().map(|p| p.target.label.clone()).unwrap_or_default();
+    let mut moved = 0usize;
+    let mut unchanged = 0usize;
+    let mut failures: Vec<String> = Vec::new();
+    let mut reminimized = false;
+    let mut adapted = plan.scaled;
+    let mut degraded = false;
+    for (id, placement) in order.iter().zip(plan.placements.iter()) {
+        if !platform::same_window_alive(id) { continue; }
+        match apply_planned_once(id.hwnd, rule, placement, shared, true, true, false) {
+            Ok(Some(report)) => {
+                reminimized |= report.reminimized;
+                match report.outcome {
+                    ApplyResult::Unchanged => unchanged += 1,
+                    ApplyResult::Placed => moved += 1,
+                    ApplyResult::Adapted => { moved += 1; adapted = true; }
+                    ApplyResult::Degraded => { moved += 1; degraded = true; }
+                }
+            }
+            Ok(None) => {}
+            Err(reason) => failures.push(reason),
+        }
+    }
+    let handled = moved + unchanged;
+    if handled == 0 {
+        if failures.is_empty() { return Ok(None); }
+        return Err(format!("自动排列没有成功调整任何窗口：{}", failures[0]));
+    }
+    let scaled_note = if plan.scaled { "；窗口已等比缩小" } else { "" };
+    let margin_note = rule.bottom_margin.map(|m| format!("，底边距 {m} px")).unwrap_or_default();
+    let size_note = format!("{}×{}，间距 {} px{margin_note}{scaled_note}", plan.tile_w, plan.tile_h, plan.gap);
+    let message = if failures.is_empty() {
+        if moved == 0 { format!("{handled} 个微信小程序窗口已按规则排列，无需移动") }
+        else { format!("已自动排列 {handled} 个微信小程序窗口：{size_note}") }
+    } else {
+        format!("已自动排列 {handled}/{} 个微信小程序窗口，{} 个未调整；{size_note}", order.len(), failures.len())
+    };
+    if moved > 0 || !failures.is_empty() {
+        let outcome = if degraded || !failures.is_empty() { Outcome::Degraded } else if adapted { Outcome::Adapted } else { Outcome::Placed };
+        let event = ActivityEvent::new(now_ms(), &rule.exe, &rule.name, outcome, Some(label), Some(plan.tile_w), Some(plan.tile_h), message.clone());
+        shared.record_event(event);
+    }
+    let result = if !failures.is_empty() { ApplyResult::Degraded } else if moved == 0 { ApplyResult::Unchanged } else if adapted { ApplyResult::Adapted } else if degraded { ApplyResult::Degraded } else { ApplyResult::Placed };
+    Ok(Some(ApplyReport { outcome: result, message, restored: false, reminimized }))
 }
 
 #[cfg(test)]
@@ -369,6 +556,58 @@ mod tests {
     }
 
     #[test]
+    fn resident_wechat_runtime_reuses_a_hidden_baseline_window_for_a_new_opening() {
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let mini = id(700, 70);
+        let mut t = Tracker::new(vec![mini]);
+        t.prime(vec![]);
+        assert_eq!(t.observe(vec![seen(mini, runtime)], &alive(&[mini])), vec![Candidate { id: mini, exe: runtime.into() }]);
+        // While it stays active, ordinary observation, moving it or minimizing/restoring it does nothing.
+        assert!(t.observe(vec![seen(mini, runtime)], &alive(&[mini])).is_empty());
+        assert!(t.observe(vec![seen(mini, runtime)], &alive(&[mini])).is_empty());
+        // The runtime hid the window (it is still alive). Showing it again is another opening.
+        assert!(t.observe(vec![], &alive(&[mini])).is_empty());
+        assert_eq!(t.observe(vec![seen(mini, runtime)], &alive(&[mini])), vec![Candidate { id: mini, exe: runtime.into() }]);
+    }
+
+    #[test]
+    fn every_concurrently_opened_mini_program_is_a_candidate_and_a_restore_is_not() {
+        use crate::program::ProgramCategory;
+        let runtime = "C:/users/aiide/appdata/roaming/TENCENT/xwechat/xplugin/plugins/RadiumWMPF/WeChatAppEx.exe";
+        let first = id(710, 70); let second = id(711, 70);
+        let mut t = Tracker::new(vec![first, second]);
+        t.prime(vec![seen(first, runtime)]);
+        assert!(crate::program::category(runtime) == Some(ProgramCategory::WeChatMiniProgram));
+        assert!(t.observe(vec![seen(first, runtime)], &alive(&[first, second])).is_empty(), "already visible at baseline");
+        let second_candidate = t.observe(vec![seen(first, runtime), seen(second, runtime)], &alive(&[first, second]));
+        assert_eq!(second_candidate, vec![Candidate { id: second, exe: runtime.into() }]);
+        assert!(t.observe(vec![seen(first, runtime), seen(second, runtime)], &alive(&[first, second])).is_empty());
+        // Losing one window from active (hidden, still alive) does not re-run the other.
+        assert!(t.observe(vec![seen(second, runtime)], &alive(&[first, second])).is_empty());
+        assert_eq!(t.observe(vec![seen(first, runtime), seen(second, runtime)], &alive(&[first, second])), vec![Candidate { id: first, exe: runtime.into() }]);
+    }
+
+    #[test]
+    fn manual_mini_program_apply_is_claimed_and_a_later_showing_is_new_again() {
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let mini = id(720, 72);
+        let mut t = Tracker::new(vec![mini]);
+        t.prime(vec![]);
+        t.claim_manual(mini, runtime.into());
+        assert!(t.observe(vec![seen(mini, runtime)], &alive(&[mini])).is_empty(), "the explicit apply owns this showing");
+        assert!(t.observe(vec![], &alive(&[mini])).is_empty());
+        assert_eq!(t.observe(vec![seen(mini, runtime)], &alive(&[mini])), vec![Candidate { id: mini, exe: runtime.into() }], "after hiding, showing again is a later opening");
+    }
+
+    #[test]
+    fn ordinary_hidden_baseline_windows_keep_their_existing_semantics() {
+        let runtime_lookalike = r"C:\Other\WeChatAppEx.exe";
+        let hidden = id(730, 73);
+        let mut t = Tracker::new(vec![hidden]);
+        assert!(t.observe(vec![seen(hidden, runtime_lookalike)], &alive(&[hidden])).is_empty());
+    }
+
+    #[test]
     fn destroyed_ids_are_removed_and_reused_handles_are_new_windows() {
         let old = id(400, 4); let replacement = id(400, 5);
         let mut t = Tracker::new(vec![]);
@@ -426,7 +665,7 @@ mod tests {
         let w = 640.min(m.work.width() - 160).max(220);
         let h = 460.min(m.work.height() - 140).max(180);
         let window = crate::model::SavedWindow { x: 70, y: 45, w, h };
-        Rule { exe: "c:\\apps\\manual-test.exe".into(), name: "manual-test.exe".into(), enabled: true, monitor: m.key(), layout: m.layout(), window, state: crate::model::WindowState::Normal, recorded: None, recorded_at_ms: 1_700_000_000_000 }
+        Rule { exe: "c:\\apps\\manual-test.exe".into(), name: "manual-test.exe".into(), enabled: true, monitor: m.key(), layout: m.layout(), window, state: crate::model::WindowState::Normal, recorded: None, recorded_at_ms: 1_700_000_000_000, bottom_margin: None, arrange: None, skip_ads: false }
     }
 
     #[test]
@@ -530,5 +769,83 @@ mod tests {
         let mut resumed = Tracker::new(vec![before, during]);
         resumed.prime(vec![seen(before, "first.exe"), seen(during, "second.exe")]);
         assert!(resumed.observe(vec![seen(before, "first.exe"), seen(during, "second.exe")], &alive(&[before, during])).is_empty());
+    }
+
+    #[test]
+    fn arrangement_session_seeds_baseline_then_reflows_on_opening_closing_hiding_and_reopening() {
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let a = id(800, 80); let b = id(801, 80); let c = id(802, 80);
+        let mut session = ArrangementSession::default();
+        let baseline = vec![seen(a, runtime), seen(b, runtime)];
+        assert!(!session.observe(runtime, &baseline, &alive(&[a, b]), false), "existing windows are only registered");
+        assert_eq!(session.order, vec![a, b]);
+        assert!(!session.started);
+        let three = vec![seen(a, runtime), seen(b, runtime), seen(c, runtime)];
+        assert!(session.observe(runtime, &three, &alive(&[a, b, c]), true), "a new opening starts the layout");
+        assert_eq!(session.order, vec![a, b, c]);
+        assert!(session.started);
+        assert!(!session.observe(runtime, &three, &alive(&[a, b, c]), false), "moving or continuous display never reloads layout");
+        let two = vec![seen(b, runtime), seen(c, runtime)];
+        assert!(session.observe(runtime, &two, &alive(&[b, c]), false), "closing/hiding compacts the remaining group");
+        assert_eq!(session.order, vec![b, c]);
+        assert!(!session.observe(runtime, &two, &alive(&[b, c]), false));
+        let only_c = vec![seen(c, runtime)];
+        assert!(session.observe(runtime, &only_c, &alive(&[c]), false));
+        assert_eq!(session.order, vec![c]);
+        let reopened = vec![seen(c, runtime), seen(b, runtime)];
+        assert!(session.observe(runtime, &reopened, &alive(&[b, c]), true), "showing a hidden window again is a later opening");
+        assert_eq!(session.order, vec![c, b], "the earlier remaining window keeps priority");
+    }
+
+    #[test]
+    fn minimized_members_keep_their_slot_and_manual_target_moves_to_the_front() {
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let a = id(810, 81); let b = id(811, 81); let c = id(812, 81);
+        let mut session = ArrangementSession::default();
+        let active = vec![seen(a, runtime), seen(b, runtime)];
+        assert!(!session.observe(runtime, &active, &alive(&[a, b]), false));
+        assert!(session.observe(runtime, &active, &alive(&[a, b]), true));
+        // A minimized member is still in observed_active; it neither leaves nor triggers a layout.
+        assert!(!session.observe(runtime, &active, &alive(&[a, b]), false));
+        assert_eq!(session.order, vec![a, b]);
+        session.begin_manual(runtime, c, &[seen(a, runtime), seen(b, runtime), seen(c, runtime)]);
+        assert_eq!(session.order, vec![c, a, b]);
+        session.begin_manual(runtime, b, &[seen(a, runtime), seen(b, runtime), seen(c, runtime)]);
+        assert_eq!(session.order, vec![b, c, a], "an explicit apply puts its chosen target first without losing other members");
+        session.reset();
+        assert!(session.order.is_empty() && !session.started && session.exe.is_none());
+    }
+
+    #[test]
+    fn native_arrangement_places_three_real_windows_with_exact_gaps_and_one_aggregate_event() {
+        let _data = TempData::new("native-group-arrange");
+        platform::enable_per_monitor_dpi_awareness();
+        let monitors = platform::enumerate_monitors();
+        let m = monitors.iter().find(|m| m.primary).or_else(|| monitors.first()).expect("test display").clone();
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let mut rule = sample_rule(&m);
+        rule.exe = runtime.into(); rule.name = "微信小程序".into();
+        rule.window = crate::model::SavedWindow { x: 30, y: 30, w: 300, h: 240 };
+        rule.arrange = Some(crate::model::ArrangeOptions { gap: 16 });
+        let display = create_test_window(); let second = create_test_window(); let third = create_test_window();
+        let order: Vec<WindowInstance> = [&display, &second, &third].iter().map(|w| WindowInstance { hwnd: w.0, pid: std::process::id() }).collect();
+        let expected = crate::arrangement::plan_arrangement(&rule, &monitors, 3).unwrap();
+        let shared = Shared::new(crate::model::Config::default(), None, vec![]);
+        let first = arrange_group(&rule, &order, &shared).unwrap().unwrap();
+        assert_eq!(first.outcome, ApplyResult::Placed, "{}", first.message);
+        assert!(first.message.contains("已自动排列 3 个微信小程序窗口：300×240，间距 16 px"), "{}", first.message);
+        for (window, placement) in [&display, &second, &third].iter().zip(expected.placements.iter()) {
+            assert!(platform::placement_matches(window.0, placement), "window at {:?} should match planned {:?}", platform::window_rect(window.0), placement.normal);
+        }
+        // Each real visible frame matched its planned normal rectangle above; gaps are measured there,
+        // not on GetWindowRect (which includes transparent resize borders).
+        let rects: Vec<_> = expected.placements.iter().map(|p| p.normal).collect();
+        assert_eq!(rects[1].left - rects[0].right, 16);
+        assert_eq!(rects[2].left - rects[1].right, 16);
+        assert_eq!(shared.activity.lock().unwrap().len(), 1, "one aggregate event, not one event per window");
+        let again = arrange_group(&rule, &order, &shared).unwrap().unwrap();
+        assert_eq!(again.outcome, ApplyResult::Unchanged);
+        assert!(again.message.contains("无需移动"));
+        assert_eq!(shared.activity.lock().unwrap().len(), 1, "an already arranged group records no redundant activity");
     }
 }

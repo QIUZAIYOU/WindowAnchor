@@ -81,6 +81,18 @@ impl Shared {
         if let Ok(mut state) = self.inner.lock() { state.autostart_error = error; }
     }
 
+    /// True when at least one enabled WeChat mini-program rule has the ad-skip switch on. Read on
+    /// every poll, so turning the last switch off stops the watcher immediately.
+    pub fn any_rule_skips_ads(&self) -> bool {
+        self.inner.lock().map(|s| s.config.rules.iter().any(|r| r.enabled && r.skip_ads && crate::program::category(&r.exe).is_some())).unwrap_or(false)
+    }
+
+    /// Whether the rule for this executable wants ads skipped, including its enabled state.
+    pub fn rule_skips_ads(&self, exe: &str) -> bool {
+        let exe = crate::model::exe_key(exe);
+        self.inner.lock().map(|s| s.config.rules.iter().any(|r| r.exe == exe && r.enabled && r.skip_ads && crate::program::category(&r.exe).is_some())).unwrap_or(false)
+    }
+
     pub fn is_paused(&self) -> bool {
         self.inner.lock().map(|s| s.paused).unwrap_or(false)
     }

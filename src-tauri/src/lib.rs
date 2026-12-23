@@ -1,4 +1,6 @@
 pub mod activity;
+pub mod adskip;
+pub mod arrangement;
 pub mod autostart;
 pub mod capture;
 pub mod commands;
@@ -92,6 +94,7 @@ pub fn run() {
             commands::set_autostart,
             commands::set_close_to_tray,
             commands::set_auto_check_updates,
+            commands::set_rule_skip_ads,
             commands::dismiss_warning,
             commands::open_storage_folder,
             commands::open_log_file,
@@ -113,6 +116,7 @@ pub fn run() {
             let tray_state = tray::build(app, builder_shared.clone())?;
             app.manage(tray_state);
             watcher::spawn(builder_shared.clone());
+            adskip::spawn(builder_shared.clone());
             if let Some(window) = app.get_webview_window("main") {
                 if !background {
                     let _ = window.show();

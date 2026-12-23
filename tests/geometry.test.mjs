@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { layoutPreview, monitorWindowRect } from "../ui/geometry.js";
+import { bottomFittedRect, layoutPreview, monitorWindowRect, planMiniGrid } from "../ui/geometry.js";
 
 const monitor = (left, top, width, height) => ({ bounds: { left, top, right: left + width, bottom: top + height } });
 const close = (a, b, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, a + " != " + b);
@@ -87,4 +87,43 @@ test("ordinary windows keep their saved placed rectangle and invalid preview geo
   assert.equal(monitorWindowRect(maximized(), null), null);
   assert.equal(monitorWindowRect(maximized(), { bounds: { left: 0, top: 0, right: 0, bottom: 1080 }, work: { left: 0, top: 0, right: 0, bottom: 1040 } }), null);
   assert.equal(monitorWindowRect({ left: 0, top: 0, width: 0, height: 100, maximized: false }, screen), null);
+});
+test("bottom margin preview grows or shrinks proportionally and lands exactly above the taskbar", () => {
+  const base = { x: 400, y: 120, w: 950, h: 1300 };
+  assert.deepEqual(bottomFittedRect(base, 3840, 2076, null), { ...base, adjusted: false });
+  const grew = bottomFittedRect(base, 3840, 2076, 20);
+  assert.deepEqual(grew, { x: 400, y: 120, w: 1415, h: 1936, adjusted: true });
+  assert.equal(2076 - (grew.y + grew.h), 20);
+  const shrank = bottomFittedRect(base, 3840, 2076, 800);
+  assert.deepEqual(shrank, { x: 400, y: 120, w: 845, h: 1156, adjusted: true });
+  assert.equal(2076 - (shrank.y + shrank.h), 800);
+  assert.deepEqual(bottomFittedRect({ ...base, x: 2800 }, 3840, 2076, 20), { x: 2425, y: 120, w: 1415, h: 1936, adjusted: true });
+  assert.equal(bottomFittedRect(base, 3840, 2076, 1956), null);
+});
+
+test("mini-program preview fills configured cells with exact gaps and shrinks uniformly only past capacity", () => {
+  const spec = { tile: { x: 400, y: 120, w: 950, h: 1300 }, workWidth: 3840, workHeight: 2076, gap: 20 };
+  const two = planMiniGrid({ ...spec, count: 2 });
+  assert.deepEqual(two.cells, [{ x: 400, y: 120, w: 950, h: 1300 }, { x: 1370, y: 120, w: 950, h: 1300 }]);
+  assert.equal(two.scaled, false);
+  const four = planMiniGrid({ ...spec, count: 4 });
+  assert.deepEqual([four.rows, four.cols, four.tileW, four.tileH, four.scaled], [1, 4, 945, 1293, true]);
+  for (let i = 1; i < four.cells.length; i++) assert.equal(four.cells[i].x - (four.cells[i - 1].x + four.cells[i - 1].w), 20);
+  assert.equal(four.cells[3].x + four.cells[3].w, 3840);
+  const six = planMiniGrid({ ...spec, count: 6 });
+  assert.deepEqual([six.rows, six.cols, six.tileW, six.tileH], [2, 3, 751, 1028]);
+  for (let i = 1; i < six.cells.length; i++) { if (i % 3 !== 0) assert.equal(six.cells[i].x - (six.cells[i - 1].x + six.cells[i - 1].w), 20); }
+  for (let i = 3; i < six.cells.length; i++) assert.equal(six.cells[i].y - (six.cells[i - 3].y + six.cells[i - 3].h), 20);
+  assert.equal(planMiniGrid({ ...spec, count: 200 }), null);
+});
+
+test("bottom-anchored preview pins the lowest row and stacks extra rows upward with the same gap", () => {
+  const spec = { tile: { x: 400, y: 120, w: 950, h: 1300 }, workWidth: 3840, workHeight: 2076, gap: 20, margin: 20 };
+  const alone = planMiniGrid({ ...spec, count: 1 });
+  assert.deepEqual(alone.cells, [{ x: 400, y: 120, w: 1415, h: 1936 }]);
+  const six = planMiniGrid({ ...spec, count: 6 });
+  assert.deepEqual([six.rows, six.cols, six.tileW, six.tileH, six.scaled, six.bottomAnchored], [2, 3, 744, 1018, true, true]);
+  assert.ok(six.cells.slice(0, 3).every((cell) => cell.y + cell.h === 2056));
+  assert.ok(six.cells.slice(3).every((cell) => cell.y === 0));
+  for (let i = 3; i < six.cells.length; i++) assert.equal(six.cells[i].y + six.cells[i].h - (six.cells[i - 3].y + six.cells[i - 3].h), -(1018 + 20));
 });

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
 use windows_sys::Win32::Devices::Display::*;
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, BOOL, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, RECT};
+
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
 use windows_sys::Win32::Graphics::Gdi::{
@@ -503,6 +504,62 @@ pub fn show_capture_overlay(hwnd: isize, x: i32, y: i32, width: i32, height: i32
     }
 }
 
+/// Effective DPI of the window's current monitor, 96 when Windows reports no value.
+pub fn window_dpi(hwnd: isize) -> u32 {
+    let dpi = unsafe { GetDpiForWindow(hwnd_of(hwnd)) };
+    if dpi == 0 { 96 } else { dpi }
+}
+
+/// Width and height of the window's client area, excluding its frame.
+pub fn client_size(hwnd: isize) -> Option<(i32, i32)> {
+    let mut r: RECT = unsafe { zeroed() };
+    if unsafe { GetClientRect(hwnd_of(hwnd), &mut r) } == 0 { return None; }
+    let width = r.right - r.left;
+    let height = r.bottom - r.top;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+/// Screen position of the window's client area origin, in physical pixels.
+pub fn client_origin(hwnd: isize) -> Option<(i32, i32)> {
+    let mut point = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+    if unsafe { windows_sys::Win32::Graphics::Gdi::ClientToScreen(hwnd_of(hwnd), &mut point) } == 0 { return None; }
+    Some((point.x, point.y))
+}
+
+unsafe extern "system" fn collect_renderer_child(hwnd: HWND, data: LPARAM) -> BOOL {
+    let found = &mut *(data as *mut Option<isize>);
+    if found.is_some() { return 0; }
+    let mut class = [0u16; 64];
+    let len = unsafe { GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32) };
+    if len > 0 && wide_string(&class[..len as usize]) == "Chrome_RenderWidgetHostHWND" {
+        *found = Some(hwnd as isize);
+        return 0;
+    }
+    1
+}
+
+/// The Chromium renderer widget inside a mini-program window. UI Automation rooted here sees only
+/// page content; the native frame buttons (menu, minimize, close) are intentionally excluded.
+pub fn web_content_child(hwnd: isize) -> Option<isize> {
+    let mut found: Option<isize> = None;
+    unsafe { EnumChildWindows(hwnd_of(hwnd), Some(collect_renderer_child), &mut found as *mut _ as LPARAM) };
+    found
+}
+
+/// Post one left click to a client-area point. The window is never activated and the real cursor
+/// is never moved, so a background mini program can be clicked while the user keeps working.
+/// Coordinates are physical client pixels, the same space `GetClientRect` reports.
+pub fn post_click_client(hwnd: isize, x: i32, y: i32) -> bool {
+    const MK_LBUTTON: usize = 0x0001;
+    let h = hwnd_of(hwnd);
+    let lparam = (((y as isize) & 0xffff) << 16) | ((x as isize) & 0xffff);
+    unsafe {
+        SendMessageW(h, WM_MOUSEMOVE, 0, lparam);
+        PostMessageW(h, WM_LBUTTONDOWN, MK_LBUTTON, lparam);
+        PostMessageW(h, WM_LBUTTONUP, 0, lparam) != 0
+    }
+}
+
 pub fn hide_capture_overlay(hwnd: isize) {
     if hwnd != 0 {
         unsafe { ShowWindow(hwnd_of(hwnd), SW_HIDE); }
@@ -738,6 +795,9 @@ fn capture_window(hwnd: HWND) -> Result<Rule, String> {
         layout: placement.layout.clone(),
         window,
         state,
+        bottom_margin: None,
+        arrange: None,
+        skip_ads: false,
         recorded: Some(placement),
         recorded_at_ms: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
     })
@@ -789,7 +849,7 @@ fn open_program_from_window(value: isize) -> Option<OpenProgram> {
         visible_frame(value).unwrap_or_else(|| rect_from(wp.rcNormalPosition))
     } else { visible_for_outer(rect_from(wp.rcNormalPosition), cached_insets(value).unwrap_or_default()) };
     let window = normalised_draft(&m.info, raw, state, iconic);
-    Some(OpenProgram { exe: exe.clone(), name: crate::program::display_name(&exe), monitor: m.info.key(), layout: m.info.layout(), window, state, minimized: iconic })
+    Some(OpenProgram { exe: exe.clone(), name: crate::program::display_name(&exe), arrange_supported: crate::program::category(&exe).is_some(), monitor: m.info.key(), layout: m.info.layout(), window, state, minimized: iconic })
 }
 
 /// Choose among currently open main windows without touching them. One row per executable; a normal
@@ -1226,6 +1286,9 @@ mod tests {
             window: SavedWindow { x: 70, y: 45, w, h }, state: WindowState::Normal,
             recorded: Some(RecordedPlacement { monitor: m.key(), layout: m.layout(), window: SavedWindow { x: 70, y: 45, w, h }, state: WindowState::Normal }),
             recorded_at_ms: 1_700_000_000_000,
+            bottom_margin: None,
+            arrange: None,
+            skip_ads: false,
         }
     }
 

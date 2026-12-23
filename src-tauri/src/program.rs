@@ -7,9 +7,32 @@ use std::ptr;
 
 const ICON_SIZE: i32 = 96;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramCategory {
+    WeChatMiniProgram,
+}
+
+impl ProgramCategory {
+    pub fn display_name(self) -> &'static str {
+        match self { Self::WeChatMiniProgram => "微信小程序" }
+    }
+}
+
+/// Weixin 4.x hosts every mini program in this shared runtime, including windows shown from a
+/// long-lived hidden process. The window title belongs to one mini program and is never identity.
+pub fn category(exe: &str) -> Option<ProgramCategory> {
+    let key = crate::model::exe_key(exe);
+    const RUNTIME_SUFFIXES: [&str; 2] = [
+        r"\tencent\xwechat\xplugin\plugins\radiumwmpf\wechatappex.exe",
+        r"\tencent\xwechat\plugin\plugins\radiumwmpf\wechatappex.exe",
+    ];
+    RUNTIME_SUFFIXES.iter().any(|suffix| key.ends_with(suffix)).then_some(ProgramCategory::WeChatMiniProgram)
+}
+
 /// Read `FileDescription`, then `ProductName`, from the executable's version resource.
 /// Missing resources, or names made only of qualifiers, fall back to the executable stem.
 pub fn display_name(exe: &str) -> String {
+    if let Some(category) = category(exe) { return category.display_name().to_string(); }
     if let Some(name) = version_resource_name(exe) {
         let cleaned = clean_program_name(&name);
         if !cleaned.is_empty() { return cleaned; }
@@ -247,6 +270,25 @@ mod tests {
         assert_eq!(clean_program_name("MyApp_win64_1.2.3"), "MyApp");
         assert_eq!(clean_program_name("示例 2.1.0 [x86]"), "示例");
         assert_eq!(clean_program_name("Foo - Version 2.0"), "Foo");
+    }
+
+    #[test]
+    fn wechat_mini_programs_are_a_category_not_a_single_window_title() {
+        let runtime = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\XPlugin\Plugins\RadiumWMPF\WeChatAppEx.exe";
+        let variant = "C:/USERS/AIIDE/appdata/roaming/tencent/XWeChat/xplugin/plugins/radiumwmpf/wechatappex.exe";
+        let earlier_runtime_layout = r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\plugin\plugins\RadiumWMPF\WeChatAppEx.exe";
+        assert_eq!(category(runtime), Some(ProgramCategory::WeChatMiniProgram));
+        assert_eq!(category(variant), Some(ProgramCategory::WeChatMiniProgram));
+        assert_eq!(category(earlier_runtime_layout), Some(ProgramCategory::WeChatMiniProgram));
+        assert_eq!(display_name(runtime), "微信小程序");
+        assert_eq!(display_name(variant), "微信小程序");
+        for ordinary in [
+            r"D:\Tencent\WeChat\Weixin\Weixin.exe",
+            r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\plugin\plugins\RadiumWMPF\Helper.exe",
+            r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\plugin\plugins\Other\WeChatAppEx.exe",
+            r"D:\Other\WeChatAppEx.exe",
+            r"C:\Users\aiide\AppData\Roaming\Tencent\xwechat\plugin\plugins\RadiumWMPF\WeChatAppEx.exe.bak",
+        ] { assert_eq!(category(ordinary), None, "{ordinary}"); }
     }
 
     #[test]
