@@ -18,7 +18,7 @@
         <div>
           <p class="eyebrow">活动</p>
           <h1>运行记录</h1>
-          <p class="page-lede">每次归位、适配和跳过，都留一条能看懂的记录。</p>
+          <p class="page-lede">每次归位、适配和失败，都会留下一条能看懂的记录。</p>
         </div>
         <div class="heading-actions">
           <span class="status-chip"><i class="live-dot"></i>监听中</span>
@@ -31,8 +31,9 @@
           <div class="log-toolbar">
             <div class="filter-tabs" role="tablist" aria-label="按结果筛选">
               <button class="filter-tab is-active" type="button" role="tab" aria-selected="true">全部 <span>12</span></button>
-              <button class="filter-tab" type="button" role="tab" aria-selected="false">已归位 <span>11</span></button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false">已归位 <span>10</span></button>
               <button class="filter-tab" type="button" role="tab" aria-selected="false">需留意 <span>1</span></button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false">已跳过广告 <span>1</span></button>
             </div>
             <span class="log-order">今天 · 12 月 15 日<svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg></span>
           </div>
@@ -43,6 +44,14 @@
               <div class="log-body">
                 <div class="log-title-line"><span class="mini-tile tile-chrome">C</span><h3>Google Chrome</h3><span class="state-tag is-ok">已归位</span></div>
                 <p class="log-desc">放到 <strong>DELL U2723QE</strong><span class="dot-sep">·</span><span class="mono">1500 × 930</span><span class="dot-sep">·</span>位置误差 1 px</p>
+              </div>
+            </article>
+            <article class="log-row">
+              <time class="log-time" datetime="14:02:41">14:02:41</time>
+              <div class="log-track"><span class="log-node is-skip"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-skip-forward-outline"></use></svg></span></div>
+              <div class="log-body">
+                <div class="log-title-line"><span class="mini-tile tile-spotify">W</span><h3>微信小程序</h3><span class="state-tag is-skip">已跳过广告</span></div>
+                <p class="log-desc">检测到“跳过”，已点一次<span class="dot-sep">·</span>只发送后台点击，窗口位置不变</p>
               </div>
             </article>
             <article class="log-row">
@@ -69,14 +78,6 @@
                 <p class="log-desc">放到 <strong>DELL U2723QE</strong><span class="dot-sep">·</span><span class="mono">1500 × 930</span><span class="dot-sep">·</span>位置误差 1 px</p>
               </div>
             </article>
-            <article class="log-row">
-              <time class="log-time" datetime="09:40:17">09:40:17</time>
-              <div class="log-track"><span class="log-node"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span></div>
-              <div class="log-body">
-                <div class="log-title-line"><span class="mini-tile tile-code">VS</span><h3>Visual Studio Code</h3><span class="state-tag is-ok">已归位</span></div>
-                <p class="log-desc">放到 <strong>内建显示屏</strong><span class="dot-sep">·</span><span class="mono">1380 × 850</span><span class="dot-sep">·</span>位置误差 1 px</p>
-              </div>
-            </article>
           </div>
           <div class="log-pagination">
             <span>显示最近 5 条</span>
@@ -90,7 +91,7 @@
             <div class="session-top"><span class="dark-kicker">本次运行</span><span class="dark-live"><i class="live-dot"></i>监听中</span></div>
             <div class="session-time">02:41:08</div>
             <p class="session-sub">自 11:51 启动<span class="dot-sep">·</span>已处理 <strong>12</strong> 次</p>
-            <div class="chart-head"><span>今日归位 · 按小时</span><strong>12 次</strong></div>
+            <div class="chart-head"><span>今日处理 · 按小时</span><strong>12 次</strong></div>
             <div class="chart-bars" role="img" aria-label="今日 8 点到 14 点的归位次数：1、1、2、1、2、1、4 次">
               <div class="bar-col"><i class="bar-fill" style="height:15px"></i><span class="bar-label">08</span></div>
               <div class="bar-col"><i class="bar-fill" style="height:15px"></i><span class="bar-label">09</span></div>
@@ -101,7 +102,7 @@
               <div class="bar-col is-current"><i class="bar-fill" style="height:60px"></i><span class="bar-label">14</span></div>
             </div>
             <div class="session-metrics">
-              <div class="session-metric"><strong>250<small>ms</small></strong><span>检查间隔</span></div>
+              <div class="session-metric"><strong>按需<small>唤醒</small></strong><span>监听方式</span></div>
               <div class="session-metric"><strong>1<small>px</small></strong><span>位置容差</span></div>
               <div class="session-metric"><strong>0</strong><span>异常退出</span></div>
             </div>

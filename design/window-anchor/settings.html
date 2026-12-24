@@ -12,7 +12,7 @@
 <div class="app">
   <c-rail active="settings" />
   <div class="workspace">
-    <c-topbar section="设置" meta="更改会自动保存" />
+    <c-topbar section="设置" meta="仅保存在本机" />
     <main class="page settings-page">
       <header class="page-heading">
         <div>
@@ -26,7 +26,7 @@
       </header>
 
       <div class="settings-layout">
-        <div class="settings-left">
+        <div class="settings-col">
           <section class="autostart-card" aria-labelledby="auto-title">
             <div class="auto-top">
               <div>
@@ -38,7 +38,7 @@
                 <button class="switch" type="button" role="switch" aria-checked="true" aria-label="登录 Windows 后自动在后台运行"></button>
               </div>
             </div>
-            <p class="auto-desc">电脑登录后自动在后台启动，只驻留系统托盘，不弹出设置窗口。之后出现的新窗口，会按规则放到你安排的位置。</p>
+            <p class="auto-desc">开启后，电脑登录时会以管理员身份在后台启动，只驻留系统托盘，不弹出设置窗口。Windows 显示确认时请允许，之后出现的新窗口会按规则放到你安排的位置。</p>
             <div class="auto-flow" aria-label="登录后先在托盘驻留，再开始监听新窗口">
               <span class="auto-step"><span class="step-index">01</span>Windows 登录</span>
               <i class="auto-link"></i>
@@ -46,20 +46,20 @@
               <i class="auto-link"></i>
               <span class="auto-step"><span class="step-index">03</span>开始监听</span>
             </div>
-            <p class="auto-foot">只写入当前用户的启动项，不需要管理员权限，随时可以关闭。</p>
+            <p class="auto-foot">程序以管理员身份运行，登录启动时 Windows 也可能请求确认；随时可以关闭。</p>
           </section>
 
           <section class="settings-card runtime-card" aria-labelledby="runtime-title">
             <div class="card-head">
               <h2 id="runtime-title">运行时行为</h2>
-              <span class="head-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg>只处理第一次出现的主窗口</span>
+              <span class="head-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg>只处理新打开的主窗口</span>
             </div>
-            <div class="runtime-list">
+            <div class="setting-rows">
               <div class="setting-row">
                 <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-pause-outline"></use></svg></span>
                 <div class="row-copy">
                   <div class="row-title">正在监听<span class="inline-live"></span></div>
-                  <p>每 250 ms 找一次新窗口。暂停后不再处理，继续时也只处理之后出现的窗口。</p>
+                  <p>有新窗口时立即检查，空闲时安静等待。最小化、还原或移动现有窗口不会触发。</p>
                 </div>
                 <button class="row-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-pause-outline"></use></svg>暂停监听</button>
               </div>
@@ -67,7 +67,7 @@
                 <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-inbox-outline"></use></svg></span>
                 <div class="row-copy">
                   <div class="row-title">关闭窗口后留在托盘</div>
-                  <p>关闭这个设置窗口不会退出监听。要停止程序，请从托盘菜单选择“退出”。</p>
+                  <p>关闭这个设置窗口不会退出监听。要停止程序，请从任务栏托盘菜单选择“退出”。</p>
                 </div>
                 <button class="switch" type="button" role="switch" aria-checked="true" aria-label="关闭窗口后留在托盘"></button>
               </div>
@@ -75,57 +75,101 @@
                 <span class="row-icon is-soft-lime"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrows-maximize-outline"></use></svg></span>
                 <div class="row-copy">
                   <div class="row-title">窗口位置容差</div>
-                  <p>还原后允许 1 px 误差；最多重试约 2 秒，不会一直和程序抢位置。</p>
+                  <p>还原后允许 1 px 误差；每扇新窗口只调整一次，不反复争抢。</p>
                 </div>
                 <span class="row-value">1 px</span>
               </div>
             </div>
           </section>
+
+          <section class="settings-card update-card" aria-labelledby="update-title">
+            <div class="card-head">
+              <h2 id="update-title">更新</h2>
+              <span class="head-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-shield-check-outline"></use></svg>安装前校验发布签名</span>
+            </div>
+            <div class="setting-rows">
+              <div class="setting-row">
+                <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg></span>
+                <div class="row-copy">
+                  <div class="row-title">已是最新版本 <span class="version-chip">v1.4.1</span></div>
+                  <p>上次检查 今天 09:12。更新包来自 GitHub Releases，安装时校验签名后重启。</p>
+                </div>
+                <button class="row-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>检查更新</button>
+              </div>
+              <div class="setting-row">
+                <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg></span>
+                <div class="row-copy">
+                  <div class="row-title">自动检查更新</div>
+                  <p>约每 24 小时在后台查询一次新版本，不会自动下载或安装。</p>
+                </div>
+                <button class="switch" type="button" role="switch" aria-checked="true" aria-label="自动检查更新"></button>
+              </div>
+            </div>
+          </section>
         </div>
 
-        <div class="settings-right">
+        <div class="settings-col">
           <section class="settings-card data-card" aria-labelledby="data-title">
             <div class="card-head">
               <h2 id="data-title">数据与日志</h2>
               <span class="local-chip"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-shield-check-outline"></use></svg>仅保存在本机</span>
             </div>
-            <div class="data-block">
-              <div class="data-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>配置文件</div>
-              <code class="data-path">%LOCALAPPDATA%\WindowAnchor\config.json</code>
-              <p class="data-desc">规则、显示器身份和窗口位置都在这里。每次保存前保留 <code>.bak</code>，主文件损坏时自动回退。</p>
-              <div class="data-actions">
-                <button class="data-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>打开所在文件夹</button>
-                <button class="icon-action" type="button" aria-label="复制配置文件路径"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-copy-outline"></use></svg></button>
+            <div class="storage-row">
+              <div class="storage-top">
+                <div class="data-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>运行数据</div>
+                <div class="data-actions">
+                  <button class="data-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>更改位置…</button>
+                  <button class="icon-action" type="button" aria-label="复制运行数据文件夹路径" title="复制运行数据文件夹路径"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-copy-outline"></use></svg></button>
+                </div>
               </div>
+              <code class="data-path" title="D:\QIAN\WindowAnchor\data">D:\QIAN\WindowAnchor\data</code>
+              <p class="data-desc">活动记录保存在这里，坏行会被跳过。</p>
             </div>
-            <div class="data-block">
-              <div class="data-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-report-outline"></use></svg>运行日志</div>
-              <code class="data-path">%LOCALAPPDATA%\WindowAnchor\window-anchor.log</code>
-              <p class="data-desc">只记程序路径、显示器名称和落位结果，不含窗口标题、正文或屏幕内容。超过 512 KB 自动轮换。</p>
-              <div class="data-actions">
-                <button class="data-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-report-outline"></use></svg>打开日志文件</button>
-                <button class="icon-action" type="button" aria-label="复制日志文件路径"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-copy-outline"></use></svg></button>
+            <div class="storage-row">
+              <div class="storage-top">
+                <div class="data-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>配置文件</div>
+                <div class="data-actions">
+                  <button class="data-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>更改位置…</button>
+                  <button class="icon-action" type="button" aria-label="复制配置文件路径" title="复制配置文件路径"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-copy-outline"></use></svg></button>
+                </div>
               </div>
+              <code class="data-path" title="D:\QIAN\WindowAnchor\config">D:\QIAN\WindowAnchor\config</code>
+              <p class="data-desc">规则、显示器身份和窗口位置都在 <code>config.json</code>；保存前留一份 <code>.bak</code>，主文件损坏时从备份读取。</p>
             </div>
-            <p class="privacy-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-shield-check-outline"></use></svg><span>不联网，也没有账号；这些文件不会离开这台电脑。</span></p>
+            <div class="storage-row">
+              <div class="storage-top">
+                <div class="data-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-report-outline"></use></svg>运行日志</div>
+                <div class="data-actions">
+                  <button class="data-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-folder-outline"></use></svg>更改位置…</button>
+                  <button class="data-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-report-outline"></use></svg>打开日志</button>
+                </div>
+              </div>
+              <code class="data-path" title="D:\QIAN\WindowAnchor\logs">D:\QIAN\WindowAnchor\logs</code>
+              <p class="data-desc">只记程序路径、显示器名称和落位结果，超过 512 KB 自动轮换。</p>
+            </div>
+            <p class="privacy-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-shield-check-outline"></use></svg><span>规则、活动记录和日志只在本机。只有检查更新时会连接 GitHub，不会上传规则、窗口信息或日志。</span></p>
           </section>
 
           <section class="settings-card about-card" aria-labelledby="about-title">
             <div class="about-top">
               <span class="about-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2.3" stroke="#14281F" stroke-width="2"/><path d="M4 9.6h16" stroke="#14281F" stroke-width="2"/><circle cx="7.4" cy="7.35" r="1" fill="#14281F"/><circle cx="17.6" cy="16" r="2.1" fill="#14281F"/><path d="M17.6 14.2v3.6M15.8 16h3.6" stroke="#D2F36B" stroke-width="1.25" stroke-linecap="round"/></svg></span>
               <div class="about-heading">
-                <div class="about-name" id="about-title">WindowAnchor</div>
+                <div class="about-name-row">
+                  <span class="about-name" id="about-title">WindowAnchor</span>
+                  <span class="version-chip">v1.4.1</span>
+                </div>
                 <p class="about-tagline">一个只做窗口归位的本地工具。</p>
+                <p class="about-meta">开发者 QIUZAIYOU · MIT 许可</p>
               </div>
-              <span class="version-chip">v1.0.0</span>
+              <button class="icon-action" type="button" aria-label="复制版本号" title="复制版本号"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-copy-outline"></use></svg></button>
             </div>
             <div class="about-facts">
               <div class="about-fact"><span>平台</span><strong>Windows 10/11 · x64</strong></div>
-              <div class="about-fact"><span>分发</span><strong>单文件，免安装</strong></div>
+              <div class="about-fact"><span>分发</span><strong>NSIS 安装版</strong></div>
               <div class="about-fact"><span>数据</span><strong>仅当前用户</strong></div>
             </div>
             <div class="about-foot">
-              <span class="foot-caption"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-info-circle-outline"></use></svg>程序不联网，也不会自动更新。</span>
+              <span class="foot-caption"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-info-circle-outline"></use></svg>更新包来自 GitHub Releases，并校验发布签名。</span>
               <button class="about-link" type="button">查看使用说明<svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg></button>
             </div>
           </section>

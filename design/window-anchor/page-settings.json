@@ -67,8 +67,5 @@
       }
     }
   },
-  "devices": [
-    "640x440"
-  ],
   "format": "dsh-design-studio/page-settings@1"
 }

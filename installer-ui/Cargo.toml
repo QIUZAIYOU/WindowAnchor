@@ -1,6 +1,6 @@
 [package]
 name = "window_anchor_setup"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 description = "WindowAnchor visual setup host"
 

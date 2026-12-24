@@ -20,9 +20,12 @@
             <p class="eyebrow">工作台</p>
             <h1>窗口规则</h1>
           </div>
-          <button class="btn btn-signal btn-record" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录当前窗口</button>
         </div>
-        <p class="pane-sub">程序第一次出现时，把它放到你安排的位置。</p>
+        <div class="rule-actions">
+          <button class="btn btn-signal btn-record" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录窗口</button>
+          <button class="btn btn-pick" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg>选择运行中的程序</button>
+        </div>
+        <p class="pane-sub">重新打开程序时，第一扇新窗口回到你安排的位置。最小化或移动现有窗口不会触发。</p>
         <div class="list-tools">
           <label class="search">
             <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-search-outline"></use></svg>
@@ -62,12 +65,12 @@
           </li>
         </ul>
         <div class="capture-tip">
-          <div class="tip-head"><span>怎样记录一扇窗口？</span><span class="tip-kbd">3 s</span></div>
-          <p>点“记录当前窗口”后，本窗口会暂时隐藏。请切换到想固定的程序。</p>
-          <div class="capture-flow" aria-label="隐藏本窗口，切换到目标窗口，自动保存">
-            <span class="flow-step"><b>1</b>本窗口隐藏</span><i class="flow-arrow"></i>
-            <span class="flow-step"><b>2</b>切到目标窗口</span><i class="flow-arrow"></i>
-            <span class="flow-step"><b>3</b>自动记录</span>
+          <div class="tip-head"><span>怎样记录一扇窗口？</span><span class="tip-kbd">3 步</span></div>
+          <p>点“记录窗口”后，切到想固定的程序。它在最前面时会出现浮动按钮，点一下才会记录。</p>
+          <div class="capture-flow" aria-label="切到目标应用，点击浮动按钮记录窗口，核对并保存">
+            <span class="flow-step"><b>1</b>切到目标应用</span><i class="flow-arrow"></i>
+            <span class="flow-step"><b>2</b>点浮动按钮</span><i class="flow-arrow"></i>
+            <span class="flow-step"><b>3</b>核对并保存</span>
           </div>
         </div>
       </section>
@@ -136,8 +139,8 @@
               <label class="metric" for="pos-h"><span class="metric-label">H <span>窗口高度</span></span><span class="metric-value"><input id="pos-h" type="text" inputmode="numeric" value="930"><span class="unit">px</span></span></label>
             </div>
             <div class="field-meta">
-              <span>相对 DELL U2723QE 左上角 · 保存后影响下次启动</span>
-              <button class="reset-link" type="button">恢复记录值</button>
+              <span>按可见外框相对 DELL U2723QE 工作区的左上角计算 · 保存后影响下次重新打开</span>
+              <button class="reset-link" type="button">在所选屏幕居中</button>
             </div>
 
             <div class="policy">
@@ -147,9 +150,10 @@
           </div>
 
           <footer class="insp-foot">
-            <span class="foot-note">更改只影响之后启动的窗口，不会移动正在使用的窗口。</span>
+            <span class="foot-note">保存只更新规则；“立即应用”会按保存后的规则调整当前窗口一次。</span>
             <button class="btn btn-quiet" type="button">取消更改</button>
-            <button class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg>保存并应用</button>
+            <button class="btn btn-outline" type="button">保存规则</button>
+            <button class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg>立即应用</button>
           </footer>
         </article>
       </section>
@@ -162,10 +166,15 @@
       <span class="capture-check" aria-hidden="true"><svg class="icon"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span>
       <div class="capture-heading">
         <h2 id="capture-title">窗口已记录</h2>
-        <p>确认要固定的位置。保存后，下次启动 Notion 时会自动归位。</p>
+        <p>确认要固定的位置。保存后，下次打开 Notion 时会自动归位，也可以立即应用一次。</p>
       </div>
-      <button class="capture-close" type="button" aria-label="关闭并放弃本次记录"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-x-outline"></use></svg></button>
+      <button class="capture-close" type="button" aria-label="关闭并放弃本次配置"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-x-outline"></use></svg></button>
     </header>
+    <ol class="capture-steps" aria-label="记录窗口的步骤">
+      <li class="capture-step is-done"><span class="capture-step-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span><div><strong>切到目标应用</strong><span>点一下想记录的程序</span></div></li><span class="capture-step-line" aria-hidden="true"></span>
+      <li class="capture-step is-done"><span class="capture-step-mark" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span><div><strong>点浮窗“记录窗口”</strong><span>目标在最前面时出现</span></div></li><span class="capture-step-line" aria-hidden="true"></span>
+      <li class="capture-step is-current" aria-current="step"><span class="capture-step-mark" aria-hidden="true">3</span><div><strong>核对并保存</strong><span>检查位置、大小和状态</span></div></li>
+    </ol>
     <div class="capture-hero">
       <div class="capture-app">
         <span class="app-tile tile-notion capture-tile">N</span>
@@ -184,19 +193,25 @@
           <div class="segmented" role="group" aria-label="启动时的窗口状态"><button class="seg-btn is-active" type="button" aria-pressed="true">普通窗口</button><button class="seg-btn" type="button" aria-pressed="false">最大化</button></div>
         </div>
       </div>
-      <div class="metrics" aria-label="捕获到的窗口外框参数">
+      <div class="metrics metrics-wide" aria-label="捕获到的窗口外框参数">
         <label class="metric" for="cap-x"><span class="metric-label">X <span>距左边</span></span><span class="metric-value"><input id="cap-x" type="text" inputmode="numeric" value="560"><span class="unit">px</span></span></label>
         <label class="metric" for="cap-y"><span class="metric-label">Y <span>距顶部</span></span><span class="metric-value"><input id="cap-y" type="text" inputmode="numeric" value="250"><span class="unit">px</span></span></label>
         <label class="metric" for="cap-w"><span class="metric-label">W <span>窗口宽度</span></span><span class="metric-value"><input id="cap-w" type="text" inputmode="numeric" value="1440"><span class="unit">px</span></span></label>
         <label class="metric" for="cap-h"><span class="metric-label">H <span>窗口高度</span></span><span class="metric-value"><input id="cap-h" type="text" inputmode="numeric" value="900"><span class="unit">px</span></span></label>
+        <label class="metric metric-margin" for="cap-bottomMargin"><span class="metric-label">底边距 <span>距任务栏上沿</span></span><span class="metric-value"><input id="cap-bottomMargin" type="text" inputmode="numeric" placeholder="留空保持大小" value=""><span class="unit">px</span></span></label>
       </div>
-      <p class="capture-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-circle-check-outline"></use></svg><span><strong>这是 Notion 的第一条规则。</strong> 保存时只写入配置，不会移动已经打开的窗口。</span></p>
+      <div class="field-meta capture-field-meta">
+        <span>留空保持配置大小；填 20 会等比缩放到任务栏上方 20 px。居中只改动当前草稿。</span>
+        <button class="reset-link" type="button">在所选屏幕居中</button>
+      </div>
+      <p class="capture-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-circle-check-outline"></use></svg><span><strong>这是 Notion 的第一条规则。</strong> “保存规则”只写入配置，不会移动已经打开的窗口；“立即应用”会保存后按这份规则调整当前窗口一次，目标最小化时保持最小化并更新还原位置，不会先闪到旧位置。</span></p>
     </div>
     <footer class="capture-foot">
       <button class="btn btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>重新记录</button>
       <span class="foot-note"></span>
       <button class="btn btn-quiet" type="button">暂不保存</button>
-      <button class="btn btn-signal" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg>保存规则</button>
+      <button class="btn btn-outline" type="button">保存规则</button>
+      <button class="btn btn-signal" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg>立即应用</button>
     </footer>
   </section>
 </div>

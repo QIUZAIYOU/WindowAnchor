@@ -20,9 +20,12 @@
             <p class="eyebrow">工作台</p>
             <h1>窗口规则</h1>
           </div>
-          <button class="btn btn-signal btn-record" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录当前窗口</button>
         </div>
-        <p class="pane-sub">程序第一次出现时，把它放到你安排的位置。</p>
+        <div class="rule-actions">
+          <button class="btn btn-signal btn-record" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录窗口</button>
+          <button class="btn btn-pick" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg>选择运行中的程序</button>
+        </div>
+        <p class="pane-sub">重新打开程序时，第一扇新窗口回到你安排的位置。最小化或移动现有窗口不会触发。</p>
         <div class="list-tools">
           <label class="search">
             <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-search-outline"></use></svg>
@@ -62,12 +65,12 @@
           </li>
         </ul>
         <div class="capture-tip">
-          <div class="tip-head"><span>怎样记录一扇窗口？</span><span class="tip-kbd">3 s</span></div>
-          <p>点“记录当前窗口”后，本窗口会暂时隐藏。请切换到想固定的程序。</p>
-          <div class="capture-flow" aria-label="隐藏本窗口，切换到目标窗口，自动保存">
-            <span class="flow-step"><b>1</b>本窗口隐藏</span><i class="flow-arrow"></i>
-            <span class="flow-step"><b>2</b>切到目标窗口</span><i class="flow-arrow"></i>
-            <span class="flow-step"><b>3</b>自动记录</span>
+          <div class="tip-head"><span>怎样记录一扇窗口？</span><span class="tip-kbd">3 步</span></div>
+          <p>点“记录窗口”后，切到想固定的程序。它在最前面时会出现浮动按钮，点一下才会记录。</p>
+          <div class="capture-flow" aria-label="切到目标应用，点击浮动按钮记录窗口，核对并保存">
+            <span class="flow-step"><b>1</b>切到目标应用</span><i class="flow-arrow"></i>
+            <span class="flow-step"><b>2</b>点浮动按钮</span><i class="flow-arrow"></i>
+            <span class="flow-step"><b>3</b>核对并保存</span>
           </div>
         </div>
       </section>
@@ -110,6 +113,13 @@
             </div>
           </div>
 
+          <div class="live-slot">
+            <div class="live-status">
+              <div class="live-main"><span class="live-kicker"><span class="live-indicator" aria-hidden="true"></span>当前状态</span><span class="live-state"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-circle-check-outline"></use></svg>普通窗口</span><span class="live-monitor" title="窗口当前所在的显示器"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>DELL U2723QE</span></div>
+              <div class="live-actions"><div class="live-geometry" title="窗口可见外框相对其当前所在显示器工作区的距离，单位 px"><span class="live-geo-title">当前位置</span><span class="live-geo"><small>X</small><b>160</b></span><span class="live-geo"><small>Y</small><b>170</b></span><span class="live-geo"><small>W</small><b>1500</b></span><span class="live-geo"><small>H</small><b>930</b></span></div><button class="btn btn-outline live-save" type="button" title="把目标窗口当前的位置、大小和状态写入规则，不移动窗口">按当前状态保存</button></div>
+            </div>
+          </div>
+
           <div class="insp-form">
             <div class="form-row">
               <div>
@@ -129,15 +139,16 @@
               </div>
             </div>
 
-            <div class="metrics" aria-label="窗口外框参数">
+            <div class="metrics metrics-wide" aria-label="窗口外框参数">
               <label class="metric" for="pos-x"><span class="metric-label">X <span>距左边</span></span><span class="metric-value"><input id="pos-x" type="text" inputmode="numeric" value="160"><span class="unit">px</span></span></label>
               <label class="metric" for="pos-y"><span class="metric-label">Y <span>距顶部</span></span><span class="metric-value"><input id="pos-y" type="text" inputmode="numeric" value="170"><span class="unit">px</span></span></label>
               <label class="metric" for="pos-w"><span class="metric-label">W <span>窗口宽度</span></span><span class="metric-value"><input id="pos-w" type="text" inputmode="numeric" value="1500"><span class="unit">px</span></span></label>
               <label class="metric" for="pos-h"><span class="metric-label">H <span>窗口高度</span></span><span class="metric-value"><input id="pos-h" type="text" inputmode="numeric" value="930"><span class="unit">px</span></span></label>
+              <label class="metric metric-margin" for="pos-bottomMargin"><span class="metric-label">底边距 <span>距任务栏上沿</span></span><span class="metric-value"><input id="pos-bottomMargin" type="text" inputmode="numeric" placeholder="留空保持大小" value="20"><span class="unit">px</span></span></label>
             </div>
             <div class="field-meta">
-              <span>相对 DELL U2723QE 左上角 · 保存后影响下次启动</span>
-              <button class="reset-link" type="button">恢复记录值</button>
+              <span>按可见外框相对 DELL U2723QE 工作区的左上角计算 · 底边距开启时等比调整到任务栏上方 20 px（1448 × 898）。</span>
+              <button class="reset-link" type="button">在所选屏幕居中</button>
             </div>
 
             <div class="policy">
@@ -147,9 +158,10 @@
           </div>
 
           <footer class="insp-foot">
-            <span class="foot-note">更改只影响之后启动的窗口，不会移动正在使用的窗口。</span>
+            <span class="foot-note">保存只更新规则；“立即应用”会按保存后的规则调整当前窗口一次。</span>
             <button class="btn btn-quiet" type="button">取消更改</button>
-            <button class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg>保存并应用</button>
+            <button class="btn btn-outline" type="button">保存规则</button>
+            <button class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg>立即应用</button>
           </footer>
         </article>
       </section>
