@@ -91,7 +91,7 @@
               <div class="setting-row">
                 <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg></span>
                 <div class="row-copy">
-                  <div class="row-title">已是最新版本 <span class="version-chip">v1.4.1</span></div>
+                  <div class="row-title">已是最新版本 <span class="version-chip">v1.5.0</span></div>
                   <p>上次检查 今天 09:12。更新包来自 GitHub Releases，安装时校验签名后重启。</p>
                 </div>
                 <button class="row-btn" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>检查更新</button>
@@ -100,9 +100,33 @@
                 <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg></span>
                 <div class="row-copy">
                   <div class="row-title">自动检查更新</div>
-                  <p>约每 24 小时在后台查询一次新版本，不会自动下载或安装。</p>
+                  <p>约每 24 小时在后台查询一次新版本，只提示，不自动安装。</p>
                 </div>
                 <button class="switch" type="button" role="switch" aria-checked="true" aria-label="自动检查更新"></button>
+              </div>
+              <div class="setting-row">
+                <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-download-outline"></use></svg></span>
+                <div class="row-copy">
+                  <div class="row-title">自动下载更新</div>
+                  <p>发现新版本后在后台下载并校验；按流量计费的网络不会自动下载。</p>
+                </div>
+                <button class="switch" type="button" role="switch" aria-checked="false" aria-label="自动下载更新"></button>
+              </div>
+              <div class="setting-row">
+                <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-bell-outline"></use></svg></span>
+                <div class="row-copy">
+                  <div class="row-title">显示更新通知</div>
+                  <p>发现新版本或下载完成时通过系统通知提醒。</p>
+                </div>
+                <button class="switch" type="button" role="switch" aria-checked="true" aria-label="显示更新通知"></button>
+              </div>
+              <div class="setting-row">
+                <span class="row-icon"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-report-outline"></use></svg></span>
+                <div class="row-copy">
+                  <div class="row-title">更新后显示更新内容</div>
+                  <p>更新到新版本后，自动打开一次更新内容。</p>
+                </div>
+                <button class="switch" type="button" role="switch" aria-checked="true" aria-label="更新后显示更新内容"></button>
               </div>
             </div>
           </section>
@@ -156,7 +180,7 @@
               <div class="about-heading">
                 <div class="about-name-row">
                   <span class="about-name" id="about-title">WindowAnchor</span>
-                  <span class="version-chip">v1.4.1</span>
+                  <span class="version-chip">v1.5.0</span>
                 </div>
                 <p class="about-tagline">一个只做窗口归位的本地工具。</p>
                 <p class="about-meta">开发者 QIUZAIYOU · MIT 许可</p>

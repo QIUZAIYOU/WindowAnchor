@@ -16,12 +16,22 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 pub struct SettingsView {
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
+    pub auto_download_updates: bool,
+    pub show_update_notification: bool,
+    pub show_release_notes_after_update: bool,
     pub last_update_check_ms: Option<u64>,
 }
 
 impl From<&Settings> for SettingsView {
     fn from(s: &Settings) -> Self {
-        Self { close_to_tray: s.close_to_tray, auto_check_updates: s.auto_check_updates, last_update_check_ms: s.last_update_check_ms }
+        Self {
+            close_to_tray: s.close_to_tray,
+            auto_check_updates: s.auto_check_updates,
+            auto_download_updates: s.auto_download_updates,
+            show_update_notification: s.show_update_notification,
+            show_release_notes_after_update: s.show_release_notes_after_update,
+            last_update_check_ms: s.last_update_check_ms,
+        }
     }
 }
 
@@ -486,6 +496,32 @@ pub fn set_close_to_tray(enabled: bool, shared: State<'_, Arc<Shared>>) -> Resul
 #[tauri::command]
 pub fn set_auto_check_updates(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     mutate(shared.inner(), |config| { config.settings.auto_check_updates = enabled; Ok(()) })
+}
+
+#[tauri::command]
+pub fn set_auto_download_updates(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.auto_download_updates = enabled; Ok(()) })
+}
+
+#[tauri::command]
+pub fn set_show_update_notification(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.show_update_notification = enabled; Ok(()) })
+}
+
+#[tauri::command]
+pub fn set_show_release_notes_after_update(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.show_release_notes_after_update = enabled; Ok(()) })
+}
+
+/// Returns the release notes queued by the last install, at most once per launch.
+#[tauri::command]
+pub fn take_pending_release_notes(shared: State<'_, Arc<Shared>>) -> Option<crate::model::PendingReleaseNotes> {
+    let mut state = shared.inner.lock().ok()?;
+    let notes = state.config.settings.pending_release_notes.take()?;
+    if let Err(error) = store::save(&state.config) {
+        store::log_line(&format!("could not clear pending release notes: {error}"));
+    }
+    Some(notes)
 }
 
 /// Per-rule switch: only a WeChat mini-program rule may carry it. Ordinary rules are rejected so

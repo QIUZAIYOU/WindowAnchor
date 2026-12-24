@@ -1,10 +1,14 @@
+use crate::model::PendingReleaseNotes;
 use crate::state::{now_ms, Shared};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::State;
+use tauri::{Manager, State};
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
+use windows::Networking::Connectivity::NetworkInformation;
+use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -14,6 +18,7 @@ pub enum UpdatePhase {
     UpToDate,
     Available,
     Downloading,
+    Downloaded,
     Installing,
     Error,
 }
@@ -39,15 +44,21 @@ impl UpdateView {
     }
 }
 
+struct Downloaded {
+    version: String,
+    bytes: Vec<u8>,
+}
+
 pub struct UpdateRuntime {
     view: Mutex<UpdateView>,
     pending: Mutex<Option<Update>>,
+    downloaded: Mutex<Option<Downloaded>>,
     busy: AtomicBool,
 }
 
 impl UpdateRuntime {
     pub fn new(current_version: &str) -> Self {
-        Self { view: Mutex::new(UpdateView::idle(current_version)), pending: Mutex::new(None), busy: AtomicBool::new(false) }
+        Self { view: Mutex::new(UpdateView::idle(current_version)), pending: Mutex::new(None), downloaded: Mutex::new(None), busy: AtomicBool::new(false) }
     }
 
     fn view(&self) -> UpdateView {
@@ -94,6 +105,38 @@ fn remember_check(shared: &Shared, at_ms: u64) {
     }
 }
 
+fn remember_pending_notes(shared: &Shared, version: &str, notes: &str) {
+    if notes.trim().is_empty() { return; }
+    if let Ok(mut state) = shared.inner.lock() {
+        if !state.config.settings.show_release_notes_after_update { return; }
+        state.config.settings.pending_release_notes = Some(PendingReleaseNotes { version: version.to_string(), notes: notes.to_string() });
+        if let Err(error) = crate::store::save(&state.config) {
+            crate::store::log_line(&format!("could not save pending release notes: {error}"));
+        }
+    }
+}
+
+fn update_notifications_enabled(shared: &Shared) -> bool {
+    shared.inner.lock().map(|state| state.config.settings.show_update_notification).unwrap_or(false)
+}
+
+fn notify_update(app: &tauri::AppHandle, title: &str, body: &str) {
+    if let Err(error) = app.notification().builder().title(title).body(body).show() {
+        crate::store::log_line(&format!("update notification failed: {error}"));
+    }
+}
+
+/// A metered connection (WWAN, roaming, over data limit, fixed/variable cost) must never silently
+/// download an update in the background.
+fn is_metered_connection() -> bool {
+    unsafe { let _ = RoInitialize(RO_INIT_MULTITHREADED); }
+    let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() else { return false };
+    if profile.IsWwanConnectionProfile().unwrap_or(false) { return true; }
+    let Ok(cost) = profile.GetConnectionCost() else { return false };
+    if cost.Roaming().unwrap_or(false) || cost.OverDataLimit().unwrap_or(false) { return true; }
+    matches!(cost.NetworkCostType(), Ok(kind) if kind == windows::Networking::Connectivity::NetworkCostType::Fixed || kind == windows::Networking::Connectivity::NetworkCostType::Variable)
+}
+
 const GITHUB_RELEASES_LATEST: &str = "https://api.github.com/repos/QIUZAIYOU/WindowAnchor/releases/latest";
 
 async fn github_text(response: reqwest::Response) -> Result<String, String> {
@@ -136,6 +179,79 @@ async fn check_private_release(app: &tauri::AppHandle, token: &str) -> Result<Op
     updater.restore_update(manifest).map_err(|e| friendly_error(&e.to_string()))
 }
 
+async fn download_bytes(rt: &UpdateRuntime, shared: &Shared, update: &Update) -> Result<Vec<u8>, String> {
+    let mut view = rt.view();
+    view.phase = UpdatePhase::Downloading;
+    view.error = None;
+    view.downloaded = 0;
+    view.total = None;
+    view.progress = Some(0);
+    rt.publish(shared, view);
+    crate::store::log_line(&format!("update download started: {}", update.version));
+
+    update.download(
+        |chunk_length, total| {
+            if let Ok(mut current) = rt.view.lock() {
+                current.downloaded = current.downloaded.saturating_add(chunk_length as u64);
+                current.total = total;
+                current.progress = total.filter(|t| *t > 0).map(|t| ((current.downloaded.min(t) as f64 / t as f64) * 100.0).floor() as u8);
+                let snapshot = current.clone();
+                drop(current);
+                shared.emit_update(&snapshot);
+            }
+        },
+        || {},
+    ).await.map_err(|error| friendly_error(&error.to_string()))
+}
+
+/// Starts the background download after a check found an update, when the user enabled auto-download
+/// and the connection is not metered. Returns whether the download was started.
+pub fn maybe_start_auto_download(app: &tauri::AppHandle, shared: &Arc<Shared>) -> bool {
+    let enabled = shared.inner.lock().map(|state| state.config.settings.auto_download_updates).unwrap_or(false);
+    if !enabled || is_metered_connection() { return false; }
+    let Some(state) = app.try_state::<UpdateRuntime>() else { return false };
+    {
+        let rt = state.inner();
+        if rt.view().phase != UpdatePhase::Available { return false; }
+        if rt.busy.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() { return false; }
+    }
+    let update = match state.inner().pending.lock().ok().and_then(|slot| slot.clone()) {
+        Some(update) => update,
+        None => {
+            state.inner().busy.store(false, Ordering::SeqCst);
+            return false;
+        }
+    };
+    let app_handle = app.clone();
+    let shared_arc = shared.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app_handle.state::<UpdateRuntime>();
+        let rt = state.inner();
+        match download_bytes(rt, &shared_arc, &update).await {
+            Ok(bytes) => {
+                if let Ok(mut slot) = rt.downloaded.lock() { *slot = Some(Downloaded { version: update.version.clone(), bytes }); }
+                let mut view = rt.view();
+                view.phase = UpdatePhase::Downloaded;
+                view.progress = Some(100);
+                rt.publish(&shared_arc, view);
+                crate::store::log_line(&format!("update downloaded: {}", update.version));
+                if update_notifications_enabled(&shared_arc) {
+                    notify_update(&app_handle, &format!("WindowAnchor v{} 已下载完成", update.version), "更新包已通过签名校验，打开 WindowAnchor 的设置即可安装。");
+                }
+            }
+            Err(message) => {
+                let mut view = rt.view();
+                view.phase = UpdatePhase::Error;
+                view.error = Some(message.clone());
+                rt.publish(&shared_arc, view);
+                crate::store::log_line("update download failed");
+            }
+        }
+        rt.busy.store(false, Ordering::SeqCst);
+    });
+    true
+}
+
 #[tauri::command]
 pub fn get_update_state(runtime: State<'_, UpdateRuntime>) -> UpdateView {
     runtime.view()
@@ -160,6 +276,7 @@ pub async fn check_for_update(app: tauri::AppHandle, runtime: State<'_, UpdateRu
     view.total = None;
     view.progress = None;
     if let Ok(mut pending) = rt.pending.lock() { *pending = None; }
+    if let Ok(mut downloaded) = rt.downloaded.lock() { *downloaded = None; }
     view.checked_at_ms = Some(now_ms());
     rt.publish(&store_shared, view);
 
@@ -183,6 +300,7 @@ pub async fn check_for_update(app: tauri::AppHandle, runtime: State<'_, UpdateRu
         Ok(Some(update)) => {
             let mut pending = rt.pending.lock().map_err(|_| "更新状态暂时不可用。".to_string())?;
             *pending = Some(update.clone());
+            drop(pending);
             next.phase = UpdatePhase::Available;
             next.version = Some(update.version.clone());
             next.notes = update.body.clone();
@@ -193,6 +311,14 @@ pub async fn check_for_update(app: tauri::AppHandle, runtime: State<'_, UpdateRu
             next.progress = None;
             rt.publish(&store_shared, next.clone());
             crate::store::log_line(&format!("update available: {}", update.version));
+            // A manual check already shows the dialog; only the background check downloads
+            // on its own and posts a system notification.
+            if !manual {
+                let auto_started = maybe_start_auto_download(&app, &store_shared);
+                if !auto_started && update_notifications_enabled(&store_shared) {
+                    notify_update(&app, "发现新版本", &format!("WindowAnchor v{} 已发布，打开设置可以查看更新内容。", update.version));
+                }
+            }
             Ok(next)
         }
         Ok(None) => {
@@ -233,59 +359,48 @@ pub async fn install_update(runtime: State<'_, UpdateRuntime>, shared: State<'_,
             return Err("当前没有待安装的更新，请先检查更新。".into());
         }
     };
-    let mut view = rt.view();
-    view.phase = UpdatePhase::Downloading;
-    view.error = None;
-    view.downloaded = 0;
-    view.total = None;
-    view.progress = Some(0);
-    rt.publish(&shared, view);
-    crate::store::log_line(&format!("update download started: {}", update.version));
-
-    let result = update.download_and_install(
-        |chunk_length, total| {
-            if let Ok(mut current) = rt.view.lock() {
-                current.downloaded = current.downloaded.saturating_add(chunk_length as u64);
-                current.total = total;
-                current.progress = total.filter(|t| *t > 0).map(|t| ((current.downloaded.min(t) as f64 / t as f64) * 100.0).floor() as u8);
-                let snapshot = current.clone();
-                drop(current);
-                shared.emit_update(&snapshot);
+    // A verified installer downloaded in the background is reused; otherwise download it now.
+    let cached = rt.downloaded.lock().ok().and_then(|mut slot| slot.take()).filter(|item| item.version == update.version);
+    let bytes = match cached {
+        Some(item) => item.bytes,
+        None => match download_bytes(rt, &shared, &update).await {
+            Ok(bytes) => bytes,
+            Err(message) => {
+                let mut current = rt.view();
+                current.phase = UpdatePhase::Error;
+                current.error = Some(message.clone());
+                if let Ok(mut pending) = rt.pending.lock() { *pending = Some(update); }
+                rt.busy.store(false, Ordering::SeqCst);
+                rt.publish(&shared, current);
+                crate::store::log_line("update download failed");
+                return Err(message);
             }
         },
-        || {
-            if let Ok(mut current) = rt.view.lock() {
-                current.phase = UpdatePhase::Installing;
-                current.progress = Some(100);
-                let snapshot = current.clone();
-                drop(current);
-                shared.emit_update(&snapshot);
-            }
-        },
-    ).await;
-
-    match result {
+    };
+    let mut current = rt.view();
+    if let Some(notes) = current.notes.clone() {
+        remember_pending_notes(&shared, &update.version, &notes);
+    }
+    current.phase = UpdatePhase::Installing;
+    current.progress = Some(100);
+    rt.publish(&shared, current.clone());
+    match update.install(&bytes) {
         Ok(()) => {
-            let mut current = rt.view();
-            current.phase = UpdatePhase::Installing;
-            current.progress = Some(100);
             // The updater exits this process after handing control to the NSIS installer.
             shared.exiting.store(true, Ordering::SeqCst);
             rt.busy.store(false, Ordering::SeqCst);
             crate::store::log_line(&format!("update verified; installer launched; session ended reason=update_installer pid={}", std::process::id()));
-            rt.publish(&shared, current.clone());
             Ok(current)
         }
         Err(error) => {
             let message = friendly_error(&error.to_string());
-            let mut current = rt.view();
-            current.phase = UpdatePhase::Error;
-            current.error = Some(message.clone());
-            // Keep the downloaded update for a retry if the download itself succeeded.
+            let mut failed = rt.view();
+            failed.phase = UpdatePhase::Error;
+            failed.error = Some(message.clone());
             if let Ok(mut pending) = rt.pending.lock() { *pending = Some(update); }
             rt.busy.store(false, Ordering::SeqCst);
-            rt.publish(&shared, current);
-            crate::store::log_line("update download or install failed");
+            rt.publish(&shared, failed);
+            crate::store::log_line("update install failed");
             Err(message)
         }
     }

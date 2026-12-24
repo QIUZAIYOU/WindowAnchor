@@ -1,6 +1,6 @@
 [package]
 name = "window_anchor"
-version = "1.4.1"
+version = "1.5.0"
 edition = "2021"
 description = "把常用的窗口放回熟悉的位置"
 authors = ["QIUZAIYOU"]
@@ -22,13 +22,14 @@ tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-clipboard-manager = "2"
+tauri-plugin-notification = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"
 png = "0.18"
 winreg = "0.56"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Accessibility"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Accessibility", "Win32_System_WinRT", "Networking_Connectivity"] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_UI_WindowsAndMessaging",

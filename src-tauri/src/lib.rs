@@ -71,6 +71,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(shared.clone())
         .invoke_handler(tauri::generate_handler![
@@ -94,6 +95,10 @@ pub fn run() {
             commands::set_autostart,
             commands::set_close_to_tray,
             commands::set_auto_check_updates,
+            commands::set_auto_download_updates,
+            commands::set_show_update_notification,
+            commands::set_show_release_notes_after_update,
+            commands::take_pending_release_notes,
             commands::set_rule_skip_ads,
             commands::dismiss_warning,
             commands::open_storage_folder,

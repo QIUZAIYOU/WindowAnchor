@@ -390,15 +390,22 @@ function activityPageHTML() {
 }
 
 function updateRegionHTML() {
-  const s = state.snapshot; const u = state.update || { phase: "idle", currentVersion: s.version }; const checked = u.checkedAtMs || s.settings.lastUpdateCheckMs;
+  const s = state.snapshot; const st = s.settings || {}; const u = state.update || { phase: "idle", currentVersion: s.version }; const checked = u.checkedAtMs || st.lastUpdateCheckMs;
   let iconName = "refresh"; let title = "检查更新"; let sub = checked ? `上次检查：${fmtShort(checked)}。更新包来自 GitHub Releases，安装时校验签名后重启。` : "从 GitHub Releases 获取新版本；安装时校验签名后重启。"; let action = `<button class="row-btn" type="button" data-action="check-update">${icon("refresh")}检查更新</button>`; let bar = "";
   if (u.phase === "checking") { title = "正在检查更新"; sub = "正在向 GitHub Releases 查询最新版本…"; action = `<button class="row-btn" type="button" disabled>${icon("refresh")}检查中</button>`; }
   else if (u.phase === "upToDate") { title = `已是最新版本 <span class="version-chip">v${esc(s.version)}</span>`; sub = `当前没有可用更新${checked ? ` · 上次检查 ${fmtShort(checked)}` : ""}。更新包来自 GitHub Releases，安装时校验签名后重启。`; action = `<button class="row-btn" type="button" data-action="check-update">${icon("refresh")}重新检查</button>`; }
   else if (u.phase === "available") { iconName = "download"; title = `发现新版本 <span class="version-chip">v${esc(u.version)}</span>`; sub = `当前 v${esc(s.version)} · 下载并安装后会自动重启。`; action = `<button class="row-btn is-primary" type="button" data-action="install-update">${icon("download")}下载并安装</button>`; }
   else if (u.phase === "downloading") { iconName = "download"; title = `正在下载 v${esc(u.version || "")}`; sub = u.total ? `${(u.downloaded / 1048576).toFixed(1)} / ${(u.total / 1048576).toFixed(1)} MB · ${u.progress ?? 0}%` : `已下载 ${(u.downloaded / 1048576).toFixed(1)} MB · ${u.progress ?? 0}%`; action = ""; bar = `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${u.progress ?? 0}"><i class="progress-fill" style="width:${u.progress ?? 0}%"></i></div>`; }
+  else if (u.phase === "downloaded") { iconName = "download"; title = `v${esc(u.version || "")} 已下载完成`; sub = "安装包已通过签名校验，可以开始安装。"; action = `<button class="row-btn is-primary" type="button" data-action="install-update">${icon("arrow-right")}立即安装</button>`; }
   else if (u.phase === "installing") { title = "正在安装，应用会重新启动"; sub = "更新包已经下载并通过签名校验，请稍候。"; action = ""; bar = `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i class="progress-fill" style="width:100%"></i></div>`; }
   else if (u.phase === "error") { iconName = "alert-triangle"; title = "更新没有完成"; sub = `<span class="update-error">${esc(u.error || "请稍后重试。")}</span>`; action = u.version ? `<button class="row-btn is-primary" type="button" data-action="install-update">${icon("download")}重试安装</button>` : `<button class="row-btn" type="button" data-action="check-update">${icon("refresh")}重试</button>`; }
-  return `<div class="setting-rows" id="update-region"><div class="setting-row"><span class="row-icon">${icon(iconName)}</span><div class="row-copy"><div class="row-title">${title}</div><p>${sub}</p>${bar}</div>${action}</div><div class="setting-row"><span class="row-icon">${icon("clock")}</span><div class="row-copy"><div class="row-title">自动检查更新</div><p>约每 24 小时在后台查询一次新版本，不会自动下载或安装。</p></div><button class="switch" type="button" role="switch" aria-checked="${s.settings.autoCheckUpdates}" aria-label="自动检查更新" data-action="toggle-auto-update"></button></div></div>`;
+  const toggle = (on, key, label, dataAction, note) => `<div class="setting-row"><span class="row-icon">${icon(key)}</span><div class="row-copy"><div class="row-title">${label}</div><p>${note}</p></div><button class="switch" type="button" role="switch" aria-checked="${!!on}" aria-label="${label}" data-action="${dataAction}"></button></div>`;
+  return `<div class="setting-rows" id="update-region"><div class="setting-row"><span class="row-icon">${icon(iconName)}</span><div class="row-copy"><div class="row-title">${title}</div><p>${sub}</p>${bar}</div>${action}</div>`
+    + toggle(st.autoCheckUpdates, "clock", "自动检查更新", "toggle-auto-update", "约每 24 小时在后台查询一次新版本，只提示，不自动安装。")
+    + toggle(st.autoDownloadUpdates, "download", "自动下载更新", "toggle-auto-download", "发现新版本后在后台下载并校验；按流量计费的网络不会自动下载。")
+    + toggle(st.showUpdateNotification, "bell", "显示更新通知", "toggle-update-notify", "发现新版本或下载完成时通过系统通知提醒。")
+    + toggle(st.showReleaseNotesAfterUpdate, "report", "更新后显示更新内容", "toggle-release-notes", "更新到新版本后，自动打开一次更新内容。")
+    + `</div>`;
 }
 function settingsPageHTML() {
   const s = state.snapshot; const paused = s.paused; const a = s.settings;
@@ -468,25 +475,32 @@ function helpDialogHTML() {
     <h3>什么时候归位</h3><p>WindowAnchor 在你打开新窗口时立即检查。程序没有打开的主窗口时，第一扇新打开的主窗口会按规则摆放一次；同一会话里的后续窗口、已经打开的窗口以及最小化或还原都不会触发定位。如果窗口已经在目标位置或已经是目标最大化状态，就不去动它。需要调整时只执行一次，之后只核对结果，允许 1 px 的普通窗口误差；应用保留自己的位置时不会反复争抢。它不会启动应用，也不会改变应用自己的启动设置。需要马上重排当前窗口时，点「立即应用」即可只处理一次。窗口已经最小化时会直接更新还原位置，全程留在任务栏；需要临时测量时窗口会保持不可见，不会闪出旧位置。</p>
     <h3>屏幕不在或布局变了</h3><p>目标显示器在线且布局未变时，恢复记录的像素位置和大小。分辨率、缩放或排列改变时，按新布局换算并收进工作区。目标屏离线时先临时摆到当前主屏，原规则继续指向原来的屏幕，不会写回，也不会在屏幕回来后追回已经打开的窗口。</p>
     <h3>暂停、托盘与开机启动</h3><p>暂停只影响本次运行，继续后只处理之后出现的窗口。开启“关闭窗口后留在托盘”时，点关闭只是隐藏窗口，要从托盘菜单选择“退出”才会停止监听。开机启动只写入当前用户的 Windows 启动项。登录后由 Windows 启动，届时也需要确认管理员权限，设置页随时可以关闭。</p>
-    <h3>数据与更新</h3><p>配置、备份、活动记录和日志默认放在 <code>%LOCALAPPDATA%\WindowAnchor</code>。可以在“设置 → 数据与日志”里更改保存位置，WindowAnchor 会把现有文件一起迁移，并把之后的读写切换到新文件夹。诊断日志超过 512 KB 会轮换，不含窗口标题、文档内容或屏幕画面。检查更新会访问 GitHub Releases；更新包必须通过签名校验，下载不会自动开始，安装也会先询问你。</p>
+    <h3>数据与更新</h3><p>配置、备份、活动记录和日志默认放在安装目录下的 <code>data</code>、<code>config</code>、<code>logs</code>。可以在“设置 → 数据与日志”里分别更改保存位置，WindowAnchor 会把对应类别的现有文件一起迁移，并把之后的读写切换到新文件夹。诊断日志超过 512 KB 会轮换，不含窗口标题、文档内容或屏幕画面。检查更新会访问 GitHub Releases：默认每约 24 小时在后台查一次（失败后约 2 小时重试）；可选的“自动下载更新”会在后台下载并校验签名，但不会在按流量计费的网络上自动下载；安装前仍会询问你。</p>
   </div><div class="help-foot"><button class="btn btn-primary" type="button" data-action="close-help">知道了</button></div></section></div>`;
 }
 
+function releaseNotesDialogHTML(m) {
+  const notes = String(m.notes || "").trim();
+  return `<div class="capture-scrim"><section class="capture-dialog update-dialog" role="dialog" aria-modal="true" aria-labelledby="notes-title"><header class="capture-head"><span class="capture-check" aria-hidden="true">${icon("bell")}</span><div class="capture-heading"><h2 id="notes-title">已更新到 v${esc(m.version || "")}</h2><p>这一版的更新内容。</p></div><button class="capture-close" type="button" aria-label="关闭更新内容" data-action="close-notes">${icon("x")}</button></header><div class="update-body"><div class="update-notes">${esc(notes)}</div></div><div class="update-foot"><button class="btn btn-primary" type="button" data-action="close-notes">知道了</button></div></section></div>`;
+}
+
 function updateDialogHTML() {
-  if (!state.promptUpdate) return ""; const u = state.update; if (!u || !["available", "downloading", "installing", "error"].includes(u.phase)) return ""; if (u.phase === "error" && !u.version) return "";
-  const s = state.snapshot; let title = `发现新版本 v${u.version || ""}`; if (u.phase === "downloading") title = `正在下载 v${u.version || ""}`; if (u.phase === "installing") title = "正在安装更新"; if (u.phase === "error") title = "更新没有完成";
+  if (!state.promptUpdate) return ""; const u = state.update; if (!u || !["available", "downloading", "downloaded", "installing", "error"].includes(u.phase)) return ""; if (u.phase === "error" && !u.version) return "";
+  const s = state.snapshot; let title = `发现新版本 v${u.version || ""}`; if (u.phase === "downloading") title = `正在下载 v${u.version || ""}`; if (u.phase === "downloaded") title = `v${u.version || ""} 已下载完成`; if (u.phase === "installing") title = "正在安装更新"; if (u.phase === "error") title = "更新没有完成";
   let iconName = "download"; if (u.phase === "error") iconName = "alert-triangle"; if (u.phase === "installing") iconName = "refresh";
   let content = `<div class="update-version-line"><span class="version-chip">v${esc(s.version)}</span>${icon("arrow-right")}<span class="version-chip">v${esc(u.version || "")}</span></div>`;
   if (u.notes) content += `<div class="update-notes">${esc(u.notes)}</div>`;
   if (u.phase === "downloading") content += `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${u.progress ?? 0}"><i class="progress-fill" style="width:${u.progress ?? 0}%"></i></div><div class="progress-line"><span>${u.total ? `${(u.downloaded / 1048576).toFixed(1)} / ${(u.total / 1048576).toFixed(1)} MB` : `已下载 ${(u.downloaded / 1048576).toFixed(1)} MB`}</span><span>${u.progress ?? 0}%</span></div>`;
+  if (u.phase === "downloaded") content += `<p style="margin-top:10px">安装包已通过签名校验，可以开始安装。安装程序会替换程序文件并重新打开 WindowAnchor，规则和运行历史会保留。</p>`;
   if (u.phase === "installing") content += `<div class="progress-track"><i class="progress-fill" style="width:100%"></i></div><p style="margin-top:9px">更新包已经下载并通过签名校验。安装程序会替换程序文件并重新打开 WindowAnchor，规则和运行历史会保留。</p>`;
   if (u.phase === "error") content += `<p style="margin-top:10px" class="update-error">${esc(u.error || "请稍后重试。")}</p><p style="margin-top:6px">当前 v${esc(s.version)} 仍可继续使用。${u.version ? "下载好的安装包会再次经过签名校验。" : ""}</p>`;
   if (u.phase === "available") content += `<p style="margin-top:10px">下载与安装需要网络。安装程序会短暂关闭并重新打开 WindowAnchor，不会改动你的规则。</p>`;
   let footer = ""; if (u.phase === "available") footer = `<button class="btn btn-quiet" type="button" data-action="dismiss-update">稍后</button><button class="btn btn-primary" type="button" data-action="install-update">${icon("download")}下载并安装</button>`;
   else if (u.phase === "downloading") footer = `<span class="foot-note" style="margin-right:auto">隐藏这个窗口不会取消下载，可以在设置里看进度。</span><button class="btn btn-quiet" type="button" data-action="dismiss-update">后台下载</button>`;
+  else if (u.phase === "downloaded") footer = `<button class="btn btn-quiet" type="button" data-action="dismiss-update">稍后</button><button class="btn btn-primary" type="button" data-action="install-update">${icon("arrow-right")}立即安装</button>`;
   else if (u.phase === "installing") footer = `<span class="foot-note">请稍等，不用关闭程序。</span>`;
   else if (u.phase === "error") footer = `<button class="btn btn-quiet" type="button" data-action="dismiss-update">关闭</button><button class="btn btn-primary" type="button" data-action="${u.version ? "install-update" : "check-update"}">${u.version ? "重试安装" : "重新检查"}</button>`;
-  return `<div class="capture-scrim"><section class="capture-dialog update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title"><header class="capture-head"><span class="capture-check" aria-hidden="true">${icon(iconName)}</span><div class="capture-heading"><h2 id="update-title">${esc(title)}</h2><p>来自 GitHub Releases 的稳定版本，安装前会校验发布签名。</p></div>${u.phase === "available" || u.phase === "error" ? `<button class="capture-close" type="button" aria-label="关闭" data-action="dismiss-update">${icon("x")}</button>` : ""}</header><div class="update-body">${content}</div><div class="update-foot">${footer}</div></section></div>`;
+  return `<div class="capture-scrim"><section class="capture-dialog update-dialog" role="dialog" aria-modal="true" aria-labelledby="update-title"><header class="capture-head"><span class="capture-check" aria-hidden="true">${icon(iconName)}</span><div class="capture-heading"><h2 id="update-title">${esc(title)}</h2><p>来自 GitHub Releases 的稳定版本，安装前会校验发布签名。</p></div>${(u.phase === "available" || u.phase === "downloaded" || u.phase === "error") ? `<button class="capture-close" type="button" aria-label="关闭" data-action="dismiss-update">${icon("x")}</button>` : ""}</header><div class="update-body">${content}</div><div class="update-foot">${footer}</div></section></div>`;
 }
 
 function captureStepsHTML(activeStep) {
@@ -514,7 +528,7 @@ function storageMoveDialogHTML(m) {
     <footer class="confirm-foot"><span class="foot-note">${busy ? "迁移期间请不要关闭程序。" : "确认前不会改动原位置。"}</span><button class="btn btn-quiet" type="button" data-action="cancel-modal" ${busy ? "disabled" : ""}>先不移动</button><button class="btn btn-primary" type="button" data-action="confirm-move-storage" ${busy ? "disabled" : ""}>${icon("folder")}${busy ? "正在迁移…" : "确认并迁移"}</button></footer></section></div>`;
 }
 function overlayHTML() {
-  let html = ""; if (state.capture) html += captureGuideHTML(); else { if (state.modal) { const m = state.modal; if (m.type === "capture") html += captureDialogHTML(m); else if (m.type === "picker") html += pickerDialogHTML(m); else if (m.type === "replace") html += replaceDialogHTML(m); else if (m.type === "confirm-delete" || m.type === "discard") html += confirmDialogHTML(m); else if (m.type === "help") html += helpDialogHTML(); else if (m.type === "storage-move") html += storageMoveDialogHTML(m); }
+  let html = ""; if (state.capture) html += captureGuideHTML(); else { if (state.modal) { const m = state.modal; if (m.type === "capture") html += captureDialogHTML(m); else if (m.type === "picker") html += pickerDialogHTML(m); else if (m.type === "replace") html += replaceDialogHTML(m); else if (m.type === "confirm-delete" || m.type === "discard") html += confirmDialogHTML(m); else if (m.type === "help") html += helpDialogHTML(); else if (m.type === "storage-move") html += storageMoveDialogHTML(m); else if (m.type === "release-notes") html += releaseNotesDialogHTML(m); }
   if (!state.modal) html += updateDialogHTML(); }
   if (state.snapshot?.warning) html += `<div class="app-notice" role="status">${icon("alert-triangle")}<div class="notice-copy">${esc(state.snapshot.warning)}</div><button class="notice-close" type="button" aria-label="关闭配置提示" data-action="dismiss-warning">${icon("x")}</button></div>`;
   return html;
@@ -589,11 +603,31 @@ async function toggleRule(exe) { const r = selectedByExe(exe); if (!r) return; t
 async function refreshDisplays() { try { const snap = await call("recheck_displays"); state.snapshot = snap; syncSelection(); renderAll(); toast("已重新检测显示器"); } catch (error) { toast(error.message, "error"); } }
 async function copyKind(kind, message) { try { await call("copy_path", { kind }); toast(message); } catch (error) { toast(error.message, "error"); } }
 async function openSystem(kind) { try { await call(kind === "log" ? "open_log_file" : "open_storage_folder", kind === "log" ? undefined : { kind }); } catch (error) { toast(error.message, "error"); } }
-async function toggleSetting(action) { try { if (action === "toggle-autostart") { const next = !state.snapshot.autostart; await call("set_autostart", { enabled: next }); toast(next ? "已开启登录后自动开始监听" : "已关闭开机启动"); } else if (action === "toggle-close-tray") { const next = !state.snapshot.settings.closeToTray; await call("set_close_to_tray", { enabled: next }); toast(next ? "关闭窗口后会留在托盘" : "关闭窗口会退出程序"); } else if (action === "toggle-auto-update") { const next = !state.snapshot.settings.autoCheckUpdates; await call("set_auto_check_updates", { enabled: next }); toast(next ? "会自动检查更新，但不会自动安装" : "已关闭自动检查更新"); } await refresh(); } catch (error) { toast(error.message, "error"); await refresh(); } }
+async function toggleSetting(action) {
+  try {
+    const a = state.snapshot.settings || {};
+    if (action === "toggle-autostart") { const next = !state.snapshot.autostart; await call("set_autostart", { enabled: next }); toast(next ? "已开启登录后自动开始监听" : "已关闭开机启动"); }
+    else if (action === "toggle-close-tray") { const next = !a.closeToTray; await call("set_close_to_tray", { enabled: next }); toast(next ? "关闭窗口后会留在托盘" : "关闭窗口会退出程序"); }
+    else if (action === "toggle-auto-update") { const next = !a.autoCheckUpdates; await call("set_auto_check_updates", { enabled: next }); toast(next ? "会自动检查更新" : "已关闭自动检查更新"); }
+    else if (action === "toggle-auto-download") { const next = !a.autoDownloadUpdates; await call("set_auto_download_updates", { enabled: next }); toast(next ? "发现新版本后会自动在后台下载" : "已关闭自动下载更新"); }
+    else if (action === "toggle-update-notify") { const next = !a.showUpdateNotification; await call("set_show_update_notification", { enabled: next }); toast(next ? "发现新版本会弹出系统通知" : "已关闭更新通知"); }
+    else if (action === "toggle-release-notes") { const next = !a.showReleaseNotesAfterUpdate; await call("set_show_release_notes_after_update", { enabled: next }); toast(next ? "更新后会自动打开更新内容" : "已关闭更新后显示更新内容"); }
+    await refresh();
+  } catch (error) { toast(error.message, "error"); await refresh(); }
+}
 async function checkUpdate(manual) { try { const result = await call("check_for_update", { manual }); state.update = result; state.lastUpdatePhase = result.phase; if (result.phase === "available") state.promptUpdate = true; await refresh(); renderUpdateArea(); if (manual && result.phase === "upToDate") toast("已经是最新版本"); } catch (error) { try { state.update = await call("get_update_state"); } catch (_) {} state.lastUpdatePhase = state.update?.phase || "error"; if (manual) await refresh(); renderUpdateArea(); if (manual) toast(error.message, "error"); } }
 async function installUpdate() { state.promptUpdate = true; renderOverlays(); try { const result = await call("install_update"); state.update = result; state.lastUpdatePhase = result.phase; renderUpdateArea(); } catch (error) { try { state.update = await call("get_update_state"); } catch (_) {} renderUpdateArea(); toast(error.message, "error"); } }
 function renderUpdateArea() { if (state.route === "settings" && state.snapshot) { const old = document.getElementById("update-region"); if (old) old.outerHTML = updateRegionHTML(); } renderOverlays(); }
-async function maybeAutoCheck() { const s = state.snapshot; if (!s || !s.settings.autoCheckUpdates) return; if (state.update && state.update.phase !== "idle" && state.update.phase !== "upToDate" && state.update.phase !== "error") return; const last = s.settings.lastUpdateCheckMs || 0; if (Date.now() - last < 24 * 3600 * 1000) return; await checkUpdate(false); }
+async function maybeAutoCheck() {
+  const s = state.snapshot; if (!s || !s.settings || !s.settings.autoCheckUpdates) return;
+  const ph = state.update && state.update.phase;
+  if (ph && !["idle", "upToDate", "error"].includes(ph)) return;
+  const last = s.settings.lastUpdateCheckMs || 0;
+  // A definitive answer waits a day; a failed check retries in two hours.
+  const wait = state.lastUpdatePhase === "error" ? 2 * 3600 * 1000 : 24 * 3600 * 1000;
+  if (last && Date.now() - last < wait) return;
+  await checkUpdate(false);
+}
 
 function discardDraft() { state.draftDirty = false; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; const r = selectedRule(); state.draft = r ? draftFromRule(r) : null; }
 function beginCapture(force = false) {
@@ -794,13 +828,14 @@ async function handleAction(action, el) {
     case "copy-data-dir": copyKind("data", "运行数据文件夹路径已复制"); return;
     case "choose-storage-folder": chooseStorageFolder(el.dataset.kind); return;
     case "confirm-move-storage": confirmMoveStorage(); return;
-    case "toggle-autostart": case "toggle-close-tray": case "toggle-auto-update": toggleSetting(action); return;
+    case "toggle-autostart": case "toggle-close-tray": case "toggle-auto-update": case "toggle-auto-download": case "toggle-update-notify": case "toggle-release-notes": toggleSetting(action); return;
     case "check-update": checkUpdate(true); return;
     case "install-update": installUpdate(); return;
     case "dismiss-update": state.promptUpdate = false; renderOverlays(); return;
     case "copy-version": { const v = state.snapshot?.version || ""; try { await navigator.clipboard.writeText(v); toast("版本号已复制"); } catch (_) { toast("没有复制成功。", "error"); } return; }
     case "open-help": state.modal = { type: "help" }; state.promptUpdate = false; renderOverlays(); return;
     case "close-help": state.modal = null; renderOverlays(); return;
+    case "close-notes": state.modal = null; renderOverlays(); return;
     case "dismiss-warning": try { await call("dismiss_warning"); } catch (_) {} await refresh(); return;
     default: return;
   }
@@ -808,7 +843,8 @@ async function handleAction(action, el) {
 
 function onUpdateEvent(view) {
   const prev = state.lastUpdatePhase; state.update = view; state.lastUpdatePhase = view.phase;
-  if (view.phase === "available" && prev === "checking") state.promptUpdate = true;
+  if (view.phase === "available" && prev === "checking" && !state.snapshot?.settings?.autoDownloadUpdates) state.promptUpdate = true;
+  if (view.phase === "downloaded" && prev === "downloading") state.promptUpdate = true;
   if (view.phase === "error" && (prev === "downloading" || prev === "installing") && !state.promptUpdate) toast(view.error || "更新没有完成。", "error");
   if (state.route === "settings" && state.snapshot) { const old = document.getElementById("update-region"); if (old) old.outerHTML = updateRegionHTML(); } renderOverlays();
 }
@@ -816,8 +852,8 @@ function tick() { if (state.route === "activity" && state.snapshot) { const el =
 function closeTopModal() {
   if (state.ruleBusy || state.captureBusy || state.storageBusy) return;
   if (state.capture) { cancelCaptureGuide(); return; }
-  const m = state.modal; if (m) { if (m.type === "capture" || m.type === "replace") handleAction("cancel-capture"); else if (m.type === "help") handleAction("close-help"); else handleAction("cancel-modal"); return; }
-  const u = state.update; if (state.promptUpdate && u && (u.phase === "available" || u.phase === "error" || u.phase === "downloading")) { state.promptUpdate = false; renderOverlays(); return; }
+  const m = state.modal; if (m) { if (m.type === "capture" || m.type === "replace") handleAction("cancel-capture"); else if (m.type === "help") handleAction("close-help"); else if (m.type === "release-notes") handleAction("close-notes"); else handleAction("cancel-modal"); return; }
+  const u = state.update; if (state.promptUpdate && u && (u.phase === "available" || u.phase === "error" || u.phase === "downloading" || u.phase === "downloaded")) { state.promptUpdate = false; renderOverlays(); return; }
   if (state.targetMenu || state.moreMenu || state.targetMenuInModal) { state.targetMenu = false; state.moreMenu = false; state.targetMenuInModal = false; renderAll(); }
 }
 document.addEventListener("click", (event) => {
@@ -871,6 +907,7 @@ async function boot() {
     await listen("capture-ready", (event) => { handleCapture(event.payload).catch((error) => { state.capture = null; toast(error.message, "error"); renderOverlays(); }); });
     await listen("update-state", (event) => onUpdateEvent(event.payload));
     const [snap, update] = await Promise.all([call("get_snapshot"), call("get_update_state")]); state.snapshot = snap; state.update = update; state.lastUpdatePhase = update.phase; syncSelection(); renderAll();
+    if (snap.settings?.showReleaseNotesAfterUpdate !== false) { call("take_pending_release_notes").then((pending) => { if (pending && pending.notes && !state.modal) { state.modal = { type: "release-notes", version: pending.version, notes: pending.notes }; renderOverlays(); } }).catch(() => {}); }
     setInterval(tick, 1000); setInterval(() => { pollProgramStatuses(); pollLiveStatus(); }, 500); setTimeout(() => { maybeAutoCheck().catch((error) => console.error("auto update", error)); }, 3500); setInterval(() => { maybeAutoCheck().catch(() => {}); }, 3600 * 1000);
   } catch (error) { state.loadError = error?.message || String(error); console.error(error); renderApp(); }
 }

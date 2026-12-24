@@ -120,17 +120,37 @@ pub struct Config {
     pub settings: Settings,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct PendingReleaseNotes {
+    pub version: String,
+    pub notes: String,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
+    pub auto_download_updates: bool,
+    pub show_update_notification: bool,
+    pub show_release_notes_after_update: bool,
     pub last_update_check_ms: Option<u64>,
+    /// Release notes waiting to be shown once after the app restarted into a new version.
+    pub pending_release_notes: Option<PendingReleaseNotes>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { close_to_tray: true, auto_check_updates: true, last_update_check_ms: None }
+        Self {
+            close_to_tray: true,
+            auto_check_updates: true,
+            auto_download_updates: false,
+            show_update_notification: true,
+            show_release_notes_after_update: true,
+            last_update_check_ms: None,
+            pending_release_notes: None,
+        }
     }
 }
 
