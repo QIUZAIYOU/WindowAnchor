@@ -75,7 +75,7 @@ function renderComplete() {
   $('.inst-options input',finish).checked=true; show('complete'); screens.complete.dataset.mode=info.mode;
 }
 async function boot() {
- try { renderReady(await invoke('probe')); } catch (e) { renderReady({version:'1.6.0',target:'D:\\QIAN\\WindowAnchor',installedVersion:null,mode:'install',running:false}); showError('无法读取本机安装状态：'+e); }
+ try { renderReady(await invoke('probe')); } catch (e) { renderReady({version:'1.6.1',target:'D:\\QIAN\\WindowAnchor',installedVersion:null,mode:'install',running:false}); showError('无法读取本机安装状态：'+e); }
   $$('a').forEach(a=>a.addEventListener('click',e=>e.preventDefault()));
   $('#ready-primary')?.addEventListener('click',()=>{});
 }
