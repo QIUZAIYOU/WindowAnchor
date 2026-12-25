@@ -93,6 +93,7 @@ pub fn run() {
             commands::record_active_target,
             commands::set_paused,
             commands::set_autostart,
+            commands::set_theme,
             commands::set_close_to_tray,
             commands::set_auto_check_updates,
             commands::set_auto_download_updates,

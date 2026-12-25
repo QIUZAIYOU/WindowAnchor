@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop windows">
+  <title>开始使用 · WindowAnchor</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="theme-dark.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail" data-active="rules">
+  <a class="brand" href="rules.html" aria-label="WindowAnchor 窗口规则首页">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2.3" stroke="#14281F" stroke-width="2"/><path d="M4 9.6h16" stroke="#14281F" stroke-width="2"/><circle cx="7.4" cy="7.35" r="1" fill="#14281F"/><circle cx="17.6" cy="16" r="2.1" fill="#14281F"/><path d="M17.6 14.2v3.6M15.8 16h3.6" stroke="#D2F36B" stroke-width="1.25" stroke-linecap="round"/></svg>
+    </span>
+    <span class="brand-copy"><span class="brand-name">WindowAnchor</span><span class="brand-sub">窗口归位</span></span>
+  </a>
+  <p class="nav-label">工作区</p>
+  <nav class="nav" aria-label="主要导航">
+    <a class="nav-item n-rules" href="rules.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg><span>窗口规则</span><span class="nav-count">0</span></a>
+    <a class="nav-item n-displays" href="displays.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg><span>显示设备</span><span class="nav-count">2</span></a>
+    <a class="nav-item n-activity" href="activity.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg><span>运行记录</span><span class="live-mini" aria-label="实时"></span></a>
+  </nav>
+  <div class="rail-spacer"></div>
+  <div class="rail-status">
+    <div class="rail-status-title"><span class="live-dot"></span><span>正在监听</span></div>
+    <p>留意新打开的主窗口，<br>每扇窗口只摆放一次。</p>
+    <button class="rail-pause" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-pause-outline"></use></svg><span>暂停监听</span></button>
+  </div>
+  <div class="rail-foot">
+    <a class="rail-settings" href="settings.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+    <span class="rail-version">v1.6.0</span>
+  </div>
+</aside>
+  <div class="workspace">
+    <header class="topbar" data-tone="normal">
+  <div class="crumbs"><span>WindowAnchor</span><span class="crumb-sep">/</span><span class="crumb-current">窗口规则</span></div>
+  <div class="topmeta">还没有规则</div>
+</header>
+    <main class="page onboarding-page">
+      <div class="onboard-layout">
+        <section class="onboard-copy" aria-labelledby="onboard-title">
+          <p class="eyebrow">第一次使用</p>
+          <h1 class="onboard-title" id="onboard-title"><span class="title-line">把常用的窗口，</span><span class="title-line">放回<span class="onboard-accent">熟悉的位置</span>。</span></h1>
+          <p class="onboard-sub">WindowAnchor 记住应用窗口所在的屏幕、大小和位置。以后重新打开时，它会把新窗口放回你安排的样子。已经打开的窗口和手动还原不会被打扰。</p>
+          <div class="onboard-actions">
+            <button class="btn btn-signal btn-onboard" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录第一个窗口</button>
+            <button class="btn btn-onboard-alt" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg>选择运行中的程序</button>
+          </div>
+          <p class="onboard-micro"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-mouse-outline"></use></svg>点“记录窗口”再切到目标应用，点它上面的浮动按钮就能记录；选择列表则不用切换窗口，直接挑一个正在打开的程序来配置。</p>
+          <ol class="onboard-steps">
+            <li class="onboard-step"><span class="step-num">01</span><div><span class="step-title">先把窗口摆好</span><p class="step-desc">把它移到想放的屏幕，拖到舒服的大小和位置。</p></div></li>
+            <li class="onboard-step"><span class="step-num">02</span><div><span class="step-title">点一下，让工具看一眼</span><p class="step-desc">点“记录第一个窗口”再切过去，或者直接从运行中的程序列表选择。</p></div></li>
+            <li class="onboard-step"><span class="step-num">03</span><div><span class="step-title">重新打开时自动归位</span><p class="step-desc">每扇新打开的主窗口只处理一次。已经合适就不动，最小化或还原也不会再搬动。</p></div></li>
+          </ol>
+        </section>
+
+        <section class="onboard-art" aria-label="记录内容示意：一个普通的 Google Chrome 窗口被摆在主显示器上">
+          <div class="guide-canvas">
+            <div class="guide-top">
+              <span class="guide-kicker"><i class="sq"></i>你摆好的那一扇窗口</span>
+              <span class="guide-rule">示例 · 规则 01</span>
+            </div>
+            <div class="guide-monitor">
+              <div class="guide-mon-label"><span class="guide-mon-name">DELL U2723QE</span><span class="guide-role">主显示器</span><span class="guide-mon-res">2560 × 1440 · 150%</span></div>
+              <div class="guide-window">
+                <div class="gw-top"><span class="gw-mark">C</span><span class="gw-title">Google Chrome</span></div>
+                <div class="gw-meta"><span>普通窗口</span><span class="gw-size">1500 × 930</span></div>
+                <i class="guide-handle tl"></i><i class="guide-handle tr"></i><i class="guide-handle bl"></i><i class="guide-handle br"></i>
+              </div>
+            </div>
+            <div class="guide-bottom">
+              <p class="guide-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg>下次重新打开 Chrome 时，新窗口回到这组位置。</p>
+              <div class="guide-readouts" aria-label="记录的外框参数">
+                <div class="guide-readout"><span>左边距 X</span><strong>160 px</strong></div>
+                <div class="guide-readout"><span>上边距 Y</span><strong>170 px</strong></div>
+                <div class="guide-readout"><span>窗口外框</span><strong>1500 × 930</strong></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

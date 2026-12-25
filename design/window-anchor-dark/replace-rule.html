@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop windows">
+  <title>更新规则 · WindowAnchor</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="theme-dark.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail" data-active="rules">
+  <a class="brand" href="rules.html" aria-label="WindowAnchor 窗口规则首页">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2.3" stroke="#14281F" stroke-width="2"/><path d="M4 9.6h16" stroke="#14281F" stroke-width="2"/><circle cx="7.4" cy="7.35" r="1" fill="#14281F"/><circle cx="17.6" cy="16" r="2.1" fill="#14281F"/><path d="M17.6 14.2v3.6M15.8 16h3.6" stroke="#D2F36B" stroke-width="1.25" stroke-linecap="round"/></svg>
+    </span>
+    <span class="brand-copy"><span class="brand-name">WindowAnchor</span><span class="brand-sub">窗口归位</span></span>
+  </a>
+  <p class="nav-label">工作区</p>
+  <nav class="nav" aria-label="主要导航">
+    <a class="nav-item n-rules" href="rules.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg><span>窗口规则</span><span class="nav-count">4</span></a>
+    <a class="nav-item n-displays" href="displays.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg><span>显示设备</span><span class="nav-count">2</span></a>
+    <a class="nav-item n-activity" href="activity.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg><span>运行记录</span><span class="live-mini" aria-label="实时"></span></a>
+  </nav>
+  <div class="rail-spacer"></div>
+  <div class="rail-status">
+    <div class="rail-status-title"><span class="live-dot"></span><span>正在监听</span></div>
+    <p>留意新打开的主窗口，<br>每扇窗口只摆放一次。</p>
+    <button class="rail-pause" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-pause-outline"></use></svg><span>暂停监听</span></button>
+  </div>
+  <div class="rail-foot">
+    <a class="rail-settings" href="settings.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+    <span class="rail-version">v1.6.0</span>
+  </div>
+</aside>
+  <div class="workspace">
+    <header class="topbar" data-tone="normal">
+  <div class="crumbs"><span>WindowAnchor</span><span class="crumb-sep">/</span><span class="crumb-current">窗口规则</span></div>
+  <div class="topmeta">配置已保存</div>
+</header>
+    <main class="page rules-layout">
+      <section class="rule-list-pane" aria-label="规则列表">
+        <div class="pane-head">
+          <div>
+            <p class="eyebrow">工作台</p>
+            <h1>窗口规则</h1>
+          </div>
+        </div>
+        <div class="rule-actions">
+          <button class="btn btn-signal btn-record" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-plus-outline"></use></svg>记录窗口</button>
+          <button class="btn btn-pick" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg>选择运行中的程序</button>
+        </div>
+        <p class="pane-sub">重新打开程序时，第一扇新窗口回到你安排的位置。最小化或移动现有窗口不会触发。</p>
+        <div class="list-tools">
+          <label class="search">
+            <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-search-outline"></use></svg>
+            <input type="search" placeholder="搜索程序或路径" aria-label="搜索规则">
+            <kbd>Ctrl K</kbd>
+          </label>
+        </div>
+        <div class="list-meta"><span>4 个程序 · 3 条已启用</span><span class="list-sort">最近记录<svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg></span></div>
+        <ul class="rules">
+          <li>
+            <a class="rule-item is-selected" href="rules.html" aria-current="true">
+              <span class="app-tile tile-chrome">C</span>
+              <span class="rule-main"><span class="rule-name">Google Chrome</span><span class="rule-meta"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>DELL U2723QE<span class="meta-dot"></span>1500 × 930</span></span>
+              <span class="rule-tail"><span class="rule-state-dot"></span><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></span>
+            </a>
+          </li>
+          <li>
+            <a class="rule-item" href="rules.html">
+              <span class="app-tile tile-code">VS</span>
+              <span class="rule-main"><span class="rule-name">Visual Studio Code</span><span class="rule-meta"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>内建显示屏<span class="meta-dot"></span>1380 × 850</span></span>
+              <span class="rule-tail"><span class="rule-state-dot"></span><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></span>
+            </a>
+          </li>
+          <li>
+            <a class="rule-item" href="rules.html">
+              <span class="app-tile tile-figma">F</span>
+              <span class="rule-main"><span class="rule-name">Figma</span><span class="rule-meta"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>DELL U2723QE<span class="meta-dot"></span>760 × 760</span></span>
+              <span class="rule-tail"><span class="rule-state-dot"></span><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></span>
+            </a>
+          </li>
+          <li>
+            <a class="rule-item is-disabled" href="rules.html">
+              <span class="app-tile tile-spotify">S</span>
+              <span class="rule-main"><span class="rule-name">Spotify</span><span class="rule-meta"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>内建显示屏<span class="meta-dot"></span><span class="paused-label">已停用</span></span></span>
+              <span class="rule-tail"><span class="rule-state-dot"></span><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-right-outline"></use></svg></span>
+            </a>
+          </li>
+        </ul>
+        <div class="capture-tip">
+          <div class="tip-head"><span>怎样记录一扇窗口？</span><span class="tip-kbd">3 步</span></div>
+          <p>点“记录窗口”后，切到想固定的程序。它在最前面时会出现浮动按钮，点一下才会记录。</p>
+          <div class="capture-flow" aria-label="切到目标应用，点击浮动按钮记录窗口，核对并保存">
+            <span class="flow-step"><b>1</b>切到目标应用</span><i class="flow-arrow"></i>
+            <span class="flow-step"><b>2</b>点浮动按钮</span><i class="flow-arrow"></i>
+            <span class="flow-step"><b>3</b>核对并保存</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="inspector-wrap" aria-label="Google Chrome 规则详情">
+        <article class="inspector">
+          <header class="insp-head">
+            <span class="app-tile tile-chrome">C</span>
+            <div class="insp-title">
+              <h2>Google Chrome</h2>
+              <p class="insp-path"><code>chrome.exe</code><span class="path-dot"></span><span>今天 14:32 记录</span></p>
+            </div>
+            <div class="insp-controls">
+              <button class="switch" type="button" role="switch" aria-checked="true" aria-label="启用 Google Chrome 规则"></button>
+              <button class="icon-btn" type="button" aria-label="更多规则操作"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-dots-outline"></use></svg></button>
+            </div>
+          </header>
+
+          <div class="map-area">
+            <div class="map-head">
+              <span class="map-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>启动位置预览</span>
+              <span class="map-status"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-circle-check-outline"></use></svg>与当前布局匹配</span>
+            </div>
+            <div class="layout-map" role="img" aria-label="两台显示器的桌面预览。主显示器 DELL U2723QE 在右侧，Google Chrome 目标窗口以黄绿色高亮。">
+              <div class="map-caption"><span>虚拟桌面 · 4480 × 1440</span><span class="on-dark">2 台显示器在线</span></div>
+              <div class="monitor-label l-left">内建显示屏<span class="res">1920 × 1200</span></div>
+              <div class="monitor-label l-right"><span class="main-pip"></span>DELL U2723QE<span class="res">2560 × 1440</span></div>
+              <div class="monitor m-left">
+                <div class="win is-blue w-code"><span class="win-top"><span class="win-monogram">V</span><span class="win-name">Visual Studio Code</span></span><span class="win-size">1380 × 850</span></div>
+              </div>
+              <div class="monitor m-right">
+                <div class="win is-warm w-figma"><span class="win-top"><span class="win-monogram">F</span><span class="win-name">Figma</span></span><span class="win-size">760 × 760</span></div>
+                <div class="win is-active">
+                  <span class="win-top"><span class="win-monogram">C</span><span class="win-name">Google Chrome</span></span>
+                  <span class="win-size">1500 × 930</span>
+                  <span class="win-tag">当前规则</span>
+                  <i class="win-handle tl"></i><i class="win-handle tr"></i><i class="win-handle bl"></i><i class="win-handle br"></i>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="insp-form">
+            <div class="form-row">
+              <div>
+                <div class="field-label"><span>目标显示器</span></div>
+                <button class="select-control" type="button" aria-haspopup="listbox" aria-label="选择目标显示器，当前为 DELL U2723QE">
+                  <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>
+                  <span>DELL U2723QE</span><span class="sub">· 主显示器</span>
+                  <svg class="icon chev" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg>
+                </button>
+              </div>
+              <div>
+                <div class="field-label"><span>窗口状态</span></div>
+                <div class="segmented" role="group" aria-label="启动时的窗口状态">
+                  <button class="seg-btn is-active" type="button" aria-pressed="true">普通窗口</button>
+                  <button class="seg-btn" type="button" aria-pressed="false">最大化</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="metrics" aria-label="窗口外框参数">
+              <label class="metric" for="pos-x"><span class="metric-label">X <span>距左边</span></span><span class="metric-value"><input id="pos-x" type="text" inputmode="numeric" value="160"><span class="unit">px</span></span></label>
+              <label class="metric" for="pos-y"><span class="metric-label">Y <span>距顶部</span></span><span class="metric-value"><input id="pos-y" type="text" inputmode="numeric" value="170"><span class="unit">px</span></span></label>
+              <label class="metric" for="pos-w"><span class="metric-label">W <span>窗口宽度</span></span><span class="metric-value"><input id="pos-w" type="text" inputmode="numeric" value="1500"><span class="unit">px</span></span></label>
+              <label class="metric" for="pos-h"><span class="metric-label">H <span>窗口高度</span></span><span class="metric-value"><input id="pos-h" type="text" inputmode="numeric" value="930"><span class="unit">px</span></span></label>
+            </div>
+            <div class="field-meta">
+              <span>按可见外框相对 DELL U2723QE 工作区的左上角计算 · 保存后影响下次重新打开</span>
+              <button class="reset-link" type="button">在所选屏幕居中</button>
+            </div>
+
+            <div class="policy">
+              <svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-circle-check-outline"></use></svg>
+              <span><strong>规则会随屏幕适配。</strong> 显示器不在或布局改变时，窗口会按新屏幕缩放并收进工作区，原规则不会丢。</span>
+            </div>
+          </div>
+
+          <footer class="insp-foot">
+            <span class="foot-note">保存只更新规则；“立即应用”会按保存后的规则调整当前窗口一次。</span>
+            <button class="btn btn-quiet" type="button">取消更改</button>
+            <button class="btn btn-outline" type="button">保存规则</button>
+            <button class="btn btn-primary" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg>立即应用</button>
+          </footer>
+        </article>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="capture-scrim">
+  <section class="capture-dialog replace-dialog" role="dialog" aria-modal="true" aria-labelledby="replace-title">
+    <header class="capture-head">
+      <span class="capture-check replace-icon" aria-hidden="true"><svg class="icon"><use href="icons.svg#ic-tabler-arrow-back-up-outline"></use></svg></span>
+      <div class="capture-heading">
+        <h2 id="replace-title">更新 Google Chrome 的规则？</h2>
+        <p>已经为 chrome.exe 保存过一条规则。继续会用这次记录替换原来的屏幕、位置、大小和状态。</p>
+      </div>
+      <button class="capture-close" type="button" aria-label="关闭并保留原规则"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-x-outline"></use></svg></button>
+    </header>
+    <div class="replace-body">
+      <div class="compare-grid">
+        <article class="compare-card" aria-label="原规则">
+          <div class="compare-head"><span class="compare-label"><i class="marker"></i>原规则</span><span class="compare-time">今天 14:32</span></div>
+          <div class="compare-app"><span class="app-tile tile-chrome">C</span><div><strong>Google Chrome</strong><code>chrome.exe</code></div></div>
+          <div class="spec-list">
+            <div class="spec-line"><span>目标屏幕</span><strong>DELL U2723QE · 主显示器</strong></div>
+            <div class="spec-line"><span>窗口外框</span><strong class="mono">1500 × 930</strong></div>
+            <div class="spec-line"><span>左上角</span><strong class="mono">X 160 · Y 170</strong></div>
+            <div class="spec-line"><span>窗口状态</span><strong>普通窗口</strong></div>
+          </div>
+        </article>
+        <article class="compare-card is-new" aria-label="本次记录">
+          <div class="compare-head"><span class="compare-label"><i class="marker"></i>本次记录</span><span class="compare-time">刚刚 14:36</span></div>
+          <div class="compare-app"><span class="app-tile tile-chrome">C</span><div><strong>Google Chrome</strong><code>chrome.exe</code></div></div>
+          <div class="spec-list">
+            <div class="spec-line"><span>目标屏幕</span><strong>内建显示屏 · 副屏</strong></div>
+            <div class="spec-line"><span>窗口外框</span><strong class="mono">1400 × 860</strong></div>
+            <div class="spec-line"><span>左上角</span><strong class="mono">X 220 · Y 160</strong></div>
+            <div class="spec-line"><span>窗口状态</span><strong>普通窗口</strong></div>
+          </div>
+        </article>
+      </div>
+      <p class="replace-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-alert-triangle-outline"></use></svg><span><strong>覆盖后无法从界面撤销。</strong> 原规则的位置和屏幕会被这次记录替换；已经打开的 Chrome 窗口不会移动。</span></p>
+    </div>
+    <footer class="replace-foot">
+      <button class="btn btn-quiet" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>重新记录</button>
+      <span class="foot-note"></span>
+      <button class="btn btn-outline" type="button">保留原规则</button>
+      <button class="btn btn-danger" type="button">覆盖为新规则</button>
+    </footer>
+  </section>
+</div>
+</body>
+</html>

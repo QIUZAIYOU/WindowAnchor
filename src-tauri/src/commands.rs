@@ -1,5 +1,5 @@
 use crate::activity::ActivityEvent;
-use crate::model::{connected_monitor, compute_placement, exe_key, ArrangeOptions, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, WindowState, CONFIG_VERSION, MAX_ARRANGE_GAP};
+use crate::model::{connected_monitor, compute_placement, exe_key, ArrangeOptions, Config, Layout, Monitor, MonitorKey, RecordedPlacement, Rule, SavedWindow, Settings, ThemePreference, WindowState, CONFIG_VERSION, MAX_ARRANGE_GAP};
 use crate::platform;
 use crate::program;
 use crate::state::{now_ms, Shared};
@@ -14,6 +14,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
+    pub theme: ThemePreference,
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
     pub auto_download_updates: bool,
@@ -25,6 +26,7 @@ pub struct SettingsView {
 impl From<&Settings> for SettingsView {
     fn from(s: &Settings) -> Self {
         Self {
+            theme: s.theme,
             close_to_tray: s.close_to_tray,
             auto_check_updates: s.auto_check_updates,
             auto_download_updates: s.auto_download_updates,
@@ -486,6 +488,11 @@ pub fn set_autostart(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<()
     }
     shared.notify_changed();
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_theme(theme: ThemePreference, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.theme = theme; Ok(()) })
 }
 
 #[tauri::command]

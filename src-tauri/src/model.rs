@@ -55,6 +55,15 @@ pub enum WindowState {
     Maximized,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemePreference {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Rule {
     /// Normalised, lowercase executable path. This is the rule's identity.
@@ -130,6 +139,7 @@ pub struct PendingReleaseNotes {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
+    pub theme: ThemePreference,
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
     pub auto_download_updates: bool,
@@ -143,6 +153,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            theme: ThemePreference::System,
             close_to_tray: true,
             auto_check_updates: true,
             auto_download_updates: false,
@@ -494,5 +505,15 @@ mod tests {
         let cfg = Config { version: CONFIG_VERSION, rules: vec![rule_for(&m, 1, 2, 300, 400)], settings: Settings::default() };
         let text = serde_json::to_string(&cfg).unwrap();
         assert_eq!(serde_json::from_str::<Config>(&text).unwrap(), cfg);
+    }
+
+    #[test]
+    fn older_configs_without_a_theme_follow_the_system() {
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        value["settings"].as_object_mut().unwrap().remove("theme");
+        let cfg: Config = serde_json::from_value(value).unwrap();
+        assert_eq!(cfg.settings.theme, ThemePreference::System);
+        assert_eq!(serde_json::from_str::<ThemePreference>("\"dark\"").unwrap(), ThemePreference::Dark);
+        assert_eq!(serde_json::to_string(&ThemePreference::Light).unwrap(), "\"light\"");
     }
 }

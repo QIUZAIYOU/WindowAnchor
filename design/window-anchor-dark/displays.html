@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop windows">
+  <title>显示设备 · WindowAnchor</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="theme-dark.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail" data-active="displays">
+  <a class="brand" href="rules.html" aria-label="WindowAnchor 窗口规则首页">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2.3" stroke="#14281F" stroke-width="2"/><path d="M4 9.6h16" stroke="#14281F" stroke-width="2"/><circle cx="7.4" cy="7.35" r="1" fill="#14281F"/><circle cx="17.6" cy="16" r="2.1" fill="#14281F"/><path d="M17.6 14.2v3.6M15.8 16h3.6" stroke="#D2F36B" stroke-width="1.25" stroke-linecap="round"/></svg>
+    </span>
+    <span class="brand-copy"><span class="brand-name">WindowAnchor</span><span class="brand-sub">窗口归位</span></span>
+  </a>
+  <p class="nav-label">工作区</p>
+  <nav class="nav" aria-label="主要导航">
+    <a class="nav-item n-rules" href="rules.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg><span>窗口规则</span><span class="nav-count">4</span></a>
+    <a class="nav-item n-displays" href="displays.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg><span>显示设备</span><span class="nav-count">2</span></a>
+    <a class="nav-item n-activity" href="activity.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg><span>运行记录</span><span class="live-mini" aria-label="实时"></span></a>
+  </nav>
+  <div class="rail-spacer"></div>
+  <div class="rail-status">
+    <div class="rail-status-title"><span class="live-dot"></span><span>正在监听</span></div>
+    <p>留意新打开的主窗口，<br>每扇窗口只摆放一次。</p>
+    <button class="rail-pause" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-pause-outline"></use></svg><span>暂停监听</span></button>
+  </div>
+  <div class="rail-foot">
+    <a class="rail-settings" href="settings.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+    <span class="rail-version">v1.6.0</span>
+  </div>
+</aside>
+  <div class="workspace">
+    <header class="topbar" data-tone="normal">
+  <div class="crumbs"><span>WindowAnchor</span><span class="crumb-sep">/</span><span class="crumb-current">显示设备</span></div>
+  <div class="topmeta">2 台显示器在线</div>
+</header>
+    <main class="page display-page">
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">硬件身份</p>
+          <h1>显示设备</h1>
+          <p class="page-lede">每块屏幕有自己的位置与缩放；窗口跟着屏幕身份走，而不是接口编号。</p>
+        </div>
+        <div class="heading-actions">
+          <span class="status-chip"><i class="live-dot"></i>2 台在线</span>
+          <button class="btn btn-outline" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-refresh-outline"></use></svg>重新检测</button>
+        </div>
+      </header>
+
+      <section class="topology-card" aria-label="当前双屏部署预览">
+        <div class="topology-top">
+          <span class="topo-kicker"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg>桌面部署预览 · 4480 × 1440 px</span>
+          <span class="topo-legend"><span class="legend-item"><i class="legend-key is-focus"></i>最近归位的窗口</span><span class="legend-item"><i class="legend-key is-planned"></i>其他已安排窗口</span></span>
+        </div>
+        <div class="topology-world">
+          <div class="disp-shape is-left">
+            <div class="disp-label"><span class="disp-name">内建显示屏</span><span class="disp-role">扩展屏幕</span><span class="disp-res">1920 × 1200 · 150%</span></div>
+            <div class="win is-blue dw-code">
+              <span class="win-top"><span class="win-monogram">V</span><span class="win-name">Visual Studio Code</span></span>
+              <span class="win-size">1380 × 850 · X 180 · Y 190</span>
+            </div>
+          </div>
+          <div class="disp-shape is-main">
+            <div class="disp-label"><span class="disp-name">DELL U2723QE</span><span class="disp-role is-main">主显示器</span><span class="disp-res">2560 × 1440 · 150%</span></div>
+            <div class="win is-warm dw-figma">
+              <span class="win-top"><span class="win-monogram">F</span><span class="win-name">Figma</span></span>
+              <span class="win-size">760 × 760</span>
+            </div>
+            <div class="win is-active dw-chrome">
+              <span class="win-top"><span class="win-monogram">C</span><span class="win-name">Google Chrome</span></span>
+              <span class="win-size">1500 × 930 · X 160 · Y 170</span>
+              <span class="win-tag">最近归位 · 14:32</span>
+            </div>
+          </div>
+        </div>
+        <div class="topology-foot">
+          <span class="topo-live"><i class="live-dot"></i>正在监听 · 新窗口第一次出现时自动摆放</span>
+          <span>已启用 3 条规则</span>
+        </div>
+      </section>
+
+      <section class="display-cards" aria-label="显示器列表">
+        <article class="display-card">
+          <span class="display-glyph"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg></span>
+          <div class="display-copy">
+            <div class="display-name-row"><h3>内建显示屏</h3><span class="role-chip">扩展屏幕</span></div>
+            <p class="display-specs"><span class="mono">1920 × 1200</span> · 150% 缩放 · 位于主屏左侧</p>
+          </div>
+          <div class="display-count"><strong>1</strong><span>条规则</span></div>
+        </article>
+        <article class="display-card is-main">
+          <span class="display-glyph"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg></span>
+          <div class="display-copy">
+            <div class="display-name-row"><h3>DELL U2723QE</h3><span class="role-chip">主显示器</span></div>
+            <p class="display-specs"><span class="mono">2560 × 1440</span> · 150% 缩放 · 原点 (0, 0)</p>
+          </div>
+          <div class="display-count"><strong>2</strong><span>条规则</span></div>
+        </article>
+      </section>
+
+      <p class="display-note"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-map-pin-outline"></use></svg><span>显示器身份优先取自 EDID 的厂商、型号与序列号；没有唯一序列号时使用 Windows 设备路径。换一个接口仍是同一块屏幕；拔掉屏幕时，规则只作临时适配，不会被改写。工作区已扣除任务栏等系统占用区域。</span></p>
+    </main>
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="desktop windows">
+  <title>运行记录 · WindowAnchor</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="theme-dark.css">
+</head>
+<body>
+<div class="app">
+  <aside class="rail" data-active="activity">
+  <a class="brand" href="rules.html" aria-label="WindowAnchor 窗口规则首页">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2.3" stroke="#14281F" stroke-width="2"/><path d="M4 9.6h16" stroke="#14281F" stroke-width="2"/><circle cx="7.4" cy="7.35" r="1" fill="#14281F"/><circle cx="17.6" cy="16" r="2.1" fill="#14281F"/><path d="M17.6 14.2v3.6M15.8 16h3.6" stroke="#D2F36B" stroke-width="1.25" stroke-linecap="round"/></svg>
+    </span>
+    <span class="brand-copy"><span class="brand-name">WindowAnchor</span><span class="brand-sub">窗口归位</span></span>
+  </a>
+  <p class="nav-label">工作区</p>
+  <nav class="nav" aria-label="主要导航">
+    <a class="nav-item n-rules" href="rules.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-layout-grid-outline"></use></svg><span>窗口规则</span><span class="nav-count">4</span></a>
+    <a class="nav-item n-displays" href="displays.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-device-desktop-outline"></use></svg><span>显示设备</span><span class="nav-count">2</span></a>
+    <a class="nav-item n-activity" href="activity.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-clock-outline"></use></svg><span>运行记录</span><span class="live-mini" aria-label="实时"></span></a>
+  </nav>
+  <div class="rail-spacer"></div>
+  <div class="rail-status">
+    <div class="rail-status-title"><span class="live-dot"></span><span>正在监听</span></div>
+    <p>留意新打开的主窗口，<br>每扇窗口只摆放一次。</p>
+    <button class="rail-pause" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-pause-outline"></use></svg><span>暂停监听</span></button>
+  </div>
+  <div class="rail-foot">
+    <a class="rail-settings" href="settings.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-settings-outline"></use></svg><span>设置</span></a>
+    <span class="rail-version">v1.6.0</span>
+  </div>
+</aside>
+  <div class="workspace">
+    <header class="topbar" data-tone="normal">
+  <div class="crumbs"><span>WindowAnchor</span><span class="crumb-sep">/</span><span class="crumb-current">运行记录</span></div>
+  <div class="topmeta">只保存在这台电脑上</div>
+</header>
+    <main class="page activity-page">
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">活动</p>
+          <h1>运行记录</h1>
+          <p class="page-lede">每次归位、适配和失败，都会留下一条能看懂的记录。</p>
+        </div>
+        <div class="heading-actions">
+          <span class="status-chip"><i class="live-dot"></i>监听中</span>
+          <button class="btn btn-outline" type="button">查看原始日志<svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-arrow-right-outline"></use></svg></button>
+        </div>
+      </header>
+
+      <div class="activity-layout">
+        <section class="log-card" aria-label="今天的运行记录">
+          <div class="log-toolbar">
+            <div class="filter-tabs" role="tablist" aria-label="按结果筛选">
+              <button class="filter-tab is-active" type="button" role="tab" aria-selected="true">全部 <span>12</span></button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false">已归位 <span>10</span></button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false">需留意 <span>1</span></button>
+              <button class="filter-tab" type="button" role="tab" aria-selected="false">已跳过广告 <span>1</span></button>
+            </div>
+            <span class="log-order">今天 · 12 月 15 日<svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-chevron-down-outline"></use></svg></span>
+          </div>
+          <div class="log-list">
+            <article class="log-row">
+              <time class="log-time" datetime="14:32:08">14:32:08</time>
+              <div class="log-track"><span class="log-node"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span></div>
+              <div class="log-body">
+                <div class="log-title-line"><span class="mini-tile tile-chrome">C</span><h3>Google Chrome</h3><span class="state-tag is-ok">已归位</span></div>
+                <p class="log-desc">放到 <strong>DELL U2723QE</strong><span class="dot-sep">·</span><span class="mono">1500 × 930</span><span class="dot-sep">·</span>位置误差 1 px</p>
+              </div>
+            </article>
+            <article class="log-row">
+              <time class="log-time" datetime="14:02:41">14:02:41</time>
+              <div class="log-track"><span class="log-node is-skip"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-player-skip-forward-outline"></use></svg></span></div>
+              <div class="log-body">
+                <div class="log-title-line"><span class="mini-tile tile-spotify">W</span><h3>微信小程序</h3><span class="state-tag is-skip">已跳过广告</span></div>
+                <p class="log-desc">检测到“跳过”，已点一次<span class="dot-sep">·</span>只发送后台点击，窗口位置不变</p>
+              </div>
+            </article>
+            <article class="log-row">
+              <time class="log-time" datetime="13:58:22">13:58:22</time>
+              <div class="log-track"><span class="log-node"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span></div>
+              <div class="log-body">
+                <div class="log-title-line"><span class="mini-tile tile-code">VS</span><h3>Visual Studio Code</h3><span class="state-tag is-ok">已归位</span></div>
+                <p class="log-desc">放到 <strong>内建显示屏</strong><span class="dot-sep">·</span><span class="mono">1380 × 850</span><span class="dot-sep">·</span>位置误差 1 px</p>
+              </div>
+            </article>
+            <article class="log-row">
+              <time class="log-time" datetime="11:48:39">11:48:39</time>
+              <div class="log-track"><span class="log-node is-warning"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-alert-triangle-outline"></use></svg></span></div>
+              <div class="log-body">
+                <div class="log-title-line"><span class="mini-tile tile-figma">F</span><h3>Figma</h3><span class="state-tag is-warn">已降级摆放</span></div>
+                <p class="log-desc"><span class="warn-text">暂时未找到 DELL U2723QE，已按主屏收进工作区。</span><span class="dot-sep">·</span>原规则保留</p>
+              </div>
+            </article>
+            <article class="log-row">
+              <time class="log-time" datetime="10:16:24">10:16:24</time>
+              <div class="log-track"><span class="log-node"><svg class="icon" aria-hidden="true"><use href="icons.svg#ic-tabler-check-outline"></use></svg></span></div>
+              <div class="log-body">
+                <div class="log-title-line"><span class="mini-tile tile-chrome">C</span><h3>Google Chrome</h3><span class="state-tag is-ok">已归位</span></div>
+                <p class="log-desc">放到 <strong>DELL U2723QE</strong><span class="dot-sep">·</span><span class="mono">1500 × 930</span><span class="dot-sep">·</span>位置误差 1 px</p>
+              </div>
+            </article>
+          </div>
+          <div class="log-pagination">
+            <span>显示最近 5 条</span>
+            <span class="pager-dots" aria-hidden="true"><i class="pager-dot is-active"></i><i class="pager-dot"></i><i class="pager-dot"></i></span>
+            <span>共 12 条</span>
+          </div>
+        </section>
+
+        <aside class="activity-aside" aria-label="本次运行摘要">
+          <section class="session-card">
+            <div class="session-top"><span class="dark-kicker">本次运行</span><span class="dark-live"><i class="live-dot"></i>监听中</span></div>
+            <div class="session-time">02:41:08</div>
+            <p class="session-sub">自 11:51 启动<span class="dot-sep">·</span>已处理 <strong>12</strong> 次</p>
+            <div class="chart-head"><span>今日处理 · 按小时</span><strong>12 次</strong></div>
+            <div class="chart-bars" role="img" aria-label="今日 8 点到 14 点的归位次数：1、1、2、1、2、1、4 次">
+              <div class="bar-col"><i class="bar-fill" style="height:15px"></i><span class="bar-label">08</span></div>
+              <div class="bar-col"><i class="bar-fill" style="height:15px"></i><span class="bar-label">09</span></div>
+              <div class="bar-col"><i class="bar-fill" style="height:30px"></i><span class="bar-label">10</span></div>
+              <div class="bar-col"><i class="bar-fill" style="height:15px"></i><span class="bar-label">11</span></div>
+              <div class="bar-col"><i class="bar-fill" style="height:30px"></i><span class="bar-label">12</span></div>
+              <div class="bar-col"><i class="bar-fill" style="height:15px"></i><span class="bar-label">13</span></div>
+              <div class="bar-col is-current"><i class="bar-fill" style="height:60px"></i><span class="bar-label">14</span></div>
+            </div>
+            <div class="session-metrics">
+              <div class="session-metric"><strong>按需<small>唤醒</small></strong><span>监听方式</span></div>
+              <div class="session-metric"><strong>1<small>px</small></strong><span>位置容差</span></div>
+              <div class="session-metric"><strong>0</strong><span>异常退出</span></div>
+            </div>
+          </section>
+
+          <section class="hits-card">
+            <div class="hits-head"><h2>规则命中</h2><span>今日 · 共 12 次</span></div>
+            <div class="hits-list">
+              <div class="hit-row"><span class="mini-tile tile-chrome">C</span><span class="hit-name">Google Chrome</span><span class="hit-track"><i class="hit-fill" style="width:100%"></i></span><span class="hit-count">5</span></div>
+              <div class="hit-row"><span class="mini-tile tile-code">VS</span><span class="hit-name">Visual Studio Code</span><span class="hit-track"><i class="hit-fill is-blue" style="width:80%"></i></span><span class="hit-count">4</span></div>
+              <div class="hit-row"><span class="mini-tile tile-figma">F</span><span class="hit-name">Figma</span><span class="hit-track"><i class="hit-fill is-warm" style="width:60%"></i></span><span class="hit-count">3</span></div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

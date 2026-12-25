@@ -9,6 +9,24 @@ const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&am
 const icon = (name, cls = "") => `<svg class="icon ${cls}" aria-hidden="true"><use href="icons.svg#ic-tabler-${name}-outline"></use></svg>`;
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+const THEME_LABEL = { system: "跟随系统", light: "浅色", dark: "深色" };
+let appliedTheme = null;
+function applyTheme(pref) {
+  const next = window.WATheme?.normalize(pref) || "system";
+  const resolved = window.WATheme ? window.WATheme.apply(next) : (next === "dark" ? "dark" : "light");
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.dataset.themePref = next;
+  document.documentElement.style.colorScheme = resolved;
+  try { localStorage.setItem("wa-theme", next); } catch (_) {}
+  if (resolved !== appliedTheme) {
+    appliedTheme = resolved;
+    try { const win = tauri?.window?.getCurrentWindow?.(); if (win?.setTheme) win.setTheme(resolved).catch(() => {}); } catch (_) {}
+  }
+  return resolved;
+}
+function currentThemePref() { const value = state.snapshot?.settings?.theme; return value === "light" || value === "dark" ? value : "system"; }
+function syncTheme() { return applyTheme(currentThemePref()); }
+
 const state = {
   route: "rules", snapshot: null, update: null, loadError: null,
   selectedExe: null, search: "", filter: "all", showAllActivity: false,
@@ -21,6 +39,7 @@ const state = {
 };
 let liveInFlight = false;
 let programsInFlight = false;
+window.WATheme?.media?.addEventListener?.("change", () => { if (currentThemePref() === "system") applyTheme("system"); });
 
 const PHASE_LABEL = { idle: "尚未检查", checking: "正在检查", upToDate: "已是最新版本", available: "发现新版本", downloading: "正在下载", installing: "正在安装", error: "更新遇到问题" };
 
@@ -421,8 +440,11 @@ function settingsPageHTML() {
   const storageBlocks = storageKinds.map((k) => `<div class="storage-row"><div class="storage-top"><div class="data-title">${icon(k.icon)}${k.label}</div><div class="data-actions"><button class="data-btn" type="button" data-action="choose-storage-folder" data-kind="${k.kind}" ${busyAttr}>${icon("folder")}更改位置…</button><button class="data-btn" type="button" data-action="open-storage-folder" data-kind="${k.kind}">${icon("folder")}打开文件夹</button>${k.kind === "config" ? `<button class="icon-action" type="button" aria-label="复制配置文件路径" title="复制配置文件路径" data-action="copy-config">${icon("copy")}</button>` : k.kind === "logs" ? `<button class="icon-action" type="button" aria-label="打开日志文件" title="打开日志文件" data-action="open-log">${icon("report")}</button><button class="icon-action" type="button" aria-label="复制日志文件路径" title="复制日志文件路径" data-action="copy-log">${icon("copy")}</button>` : `<button class="icon-action" type="button" aria-label="复制运行数据文件夹路径" title="复制运行数据文件夹路径" data-action="copy-data-dir">${icon("copy")}</button>`}</div></div><code class="data-path" title="${esc(s.paths[k.key])}">${esc(s.paths[k.key])}</code><p class="data-desc">${k.desc}</p></div>`).join("");
   const data = `<section class="settings-card data-card" aria-labelledby="data-title"><div class="card-head"><h2 id="data-title">数据与日志</h2><span class="local-chip">${icon("shield-check")}仅保存在本机</span></div>${storageBlocks}<p class="privacy-note">${icon("shield-check")}<span>规则、活动记录和日志只在本机。只有检查更新时会连接 GitHub，不会上传规则、窗口信息或日志。</span></p></section>`;
   const about = `<section class="settings-card about-card" aria-labelledby="about-title"><div class="about-top"><span class="about-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="14" rx="2.3" stroke="#14281F" stroke-width="2"/><path d="M4 9.6h16" stroke="#14281F" stroke-width="2"/><circle cx="7.4" cy="7.35" r="1" fill="#14281F"/><circle cx="17.6" cy="16" r="2.1" fill="#14281F"/><path d="M17.6 14.2v3.6M15.8 16h3.6" stroke="#D2F36B" stroke-width="1.25" stroke-linecap="round"/></svg></span><div class="about-heading"><div class="about-name-row"><span class="about-name" id="about-title">WindowAnchor</span><span class="version-chip">v${esc(s.version)}</span></div><p class="about-tagline">一个只做窗口归位的本地工具。</p><p class="about-meta">开发者 QIUZAIYOU · MIT 许可</p></div><button class="icon-action" type="button" aria-label="复制版本号" title="复制版本号" data-action="copy-version">${icon("copy")}</button></div><div class="about-facts"><div class="about-fact"><span>平台</span><strong>Windows 10/11 · x64</strong></div><div class="about-fact"><span>分发</span><strong>NSIS 安装版</strong></div><div class="about-fact"><span>数据</span><strong>仅当前用户</strong></div></div><div class="about-foot"><span class="foot-caption">${icon("info-circle")}更新包来自 GitHub Releases，并校验发布签名。</span><button class="about-link" type="button" data-action="open-help">查看使用说明${icon("arrow-right")}</button></div></section>`;
+  const pref = ["system", "light", "dark"].includes(a.theme) ? a.theme : "system";
+  const themeChoices = [["system", "device-desktop", "跟随系统"], ["light", "sun", "浅色"], ["dark", "moon", "深色"]];
+  const appearance = `<section class="settings-card appearance-card" aria-labelledby="appearance-title"><div class="card-head"><h2 id="appearance-title">外观</h2><span class="head-note">${icon(pref === "dark" ? "moon" : pref === "light" ? "sun" : "device-desktop")}${THEME_LABEL[pref]}</span></div><div class="theme-options" role="group" aria-label="界面主题">${themeChoices.map(([value, name, label]) => `<button class="theme-option ${pref === value ? "is-active" : ""}" type="button" aria-pressed="${pref === value}" data-action="set-theme" data-theme="${value}">${icon(name)}<span>${label}</span></button>`).join("")}</div></section>`;
   const header = `<header class="page-heading"><div><p class="eyebrow">首选项</p><h1>设置</h1><p class="page-lede">决定它何时开始工作，以及规则和记录放在哪里。</p></div><div class="heading-actions"><span class="status-chip ${paused ? "is-paused" : ""}"><i class="live-dot"></i>${paused ? "已暂停监听" : "运行正常"}</span></div></header>`;
-  const main = `<main class="page settings-page">${header}<div class="settings-layout"><div class="settings-col">${autoCard}${runtime}${updateCard}</div><div class="settings-col">${data}${about}</div></div></main>`;
+  const main = `<main class="page settings-page">${header}<div class="settings-layout"><div class="settings-col">${autoCard}${runtime}${updateCard}</div><div class="settings-col">${appearance}${data}${about}</div></div></main>`;
   return { html: shell("settings", "设置", "仅保存在本机", "normal", main), title: "设置 · WindowAnchor" };
 }
 function pickerDialogHTML(m) {
@@ -548,7 +570,7 @@ function renderOverlays() { const host = document.getElementById("overlay-root")
 function renderAll() { renderApp(); renderOverlays(); }
 function safeDraftInit() { const r = selectedRule(); state.draft = r ? draftFromRule(r) : null; }
 function syncSelection() { const list = rules(); if (!list.some((r) => r.exe === state.selectedExe)) state.selectedExe = list[0]?.exe || null; if (!state.draftDirty) safeDraftInit(); }
-async function refresh(render = true) { const seq = ++refreshSeq; const snap = await call("get_snapshot"); if (seq !== refreshSeq) return state.snapshot; state.snapshot = snap; state.loadError = null; syncSelection(); if (render && !(state.draftDirty && state.route === "rules")) renderAll(); return snap; }
+async function refresh(render = true) { const seq = ++refreshSeq; const snap = await call("get_snapshot"); if (seq !== refreshSeq) return state.snapshot; state.snapshot = snap; state.loadError = null; syncTheme(); syncSelection(); if (render && !(state.draftDirty && state.route === "rules")) renderAll(); return snap; }
 function selectedByExe(exe) { return rules().find((r) => r.exe === exe) || null; }
 async function chooseStorageFolder(kind) {
   if (state.storageBusy || !storageMeta(kind)) return;
@@ -614,6 +636,12 @@ async function toggleSetting(action) {
     else if (action === "toggle-release-notes") { const next = !a.showReleaseNotesAfterUpdate; await call("set_show_release_notes_after_update", { enabled: next }); toast(next ? "更新后会自动打开更新内容" : "已关闭更新后显示更新内容"); }
     await refresh();
   } catch (error) { toast(error.message, "error"); await refresh(); }
+}
+async function setTheme(pref) {
+  const next = pref === "light" || pref === "dark" ? pref : "system";
+  if (next === currentThemePref()) return;
+  try { await call("set_theme", { theme: next }); applyTheme(next); toast(`界面主题：${THEME_LABEL[next]}`); await refresh(); }
+  catch (error) { toast(error.message, "error"); }
 }
 async function checkUpdate(manual) { try { const result = await call("check_for_update", { manual }); state.update = result; state.lastUpdatePhase = result.phase; if (result.phase === "available") state.promptUpdate = true; await refresh(); renderUpdateArea(); if (manual && result.phase === "upToDate") toast("已经是最新版本"); } catch (error) { try { state.update = await call("get_update_state"); } catch (_) {} state.lastUpdatePhase = state.update?.phase || "error"; if (manual) await refresh(); renderUpdateArea(); if (manual) toast(error.message, "error"); } }
 async function installUpdate() { state.promptUpdate = true; renderOverlays(); try { const result = await call("install_update"); state.update = result; state.lastUpdatePhase = result.phase; renderUpdateArea(); } catch (error) { try { state.update = await call("get_update_state"); } catch (_) {} renderUpdateArea(); toast(error.message, "error"); } }
@@ -829,6 +857,7 @@ async function handleAction(action, el) {
     case "choose-storage-folder": chooseStorageFolder(el.dataset.kind); return;
     case "confirm-move-storage": confirmMoveStorage(); return;
     case "toggle-autostart": case "toggle-close-tray": case "toggle-auto-update": case "toggle-auto-download": case "toggle-update-notify": case "toggle-release-notes": toggleSetting(action); return;
+    case "set-theme": setTheme(el.dataset.theme); return;
     case "check-update": checkUpdate(true); return;
     case "install-update": installUpdate(); return;
     case "dismiss-update": state.promptUpdate = false; renderOverlays(); return;
@@ -906,7 +935,7 @@ async function boot() {
     await listen("capture-state", (event) => applyCaptureState(event.payload));
     await listen("capture-ready", (event) => { handleCapture(event.payload).catch((error) => { state.capture = null; toast(error.message, "error"); renderOverlays(); }); });
     await listen("update-state", (event) => onUpdateEvent(event.payload));
-    const [snap, update] = await Promise.all([call("get_snapshot"), call("get_update_state")]); state.snapshot = snap; state.update = update; state.lastUpdatePhase = update.phase; syncSelection(); renderAll();
+    const [snap, update] = await Promise.all([call("get_snapshot"), call("get_update_state")]); state.snapshot = snap; state.update = update; state.lastUpdatePhase = update.phase; syncTheme(); syncSelection(); renderAll();
     if (snap.settings?.showReleaseNotesAfterUpdate !== false) { call("take_pending_release_notes").then((pending) => { if (pending && pending.notes && !state.modal) { state.modal = { type: "release-notes", version: pending.version, notes: pending.notes }; renderOverlays(); } }).catch(() => {}); }
     setInterval(tick, 1000); setInterval(() => { pollProgramStatuses(); pollLiveStatus(); }, 500); setTimeout(() => { maybeAutoCheck().catch((error) => console.error("auto update", error)); }, 3500); setInterval(() => { maybeAutoCheck().catch(() => {}); }, 3600 * 1000);
   } catch (error) { state.loadError = error?.message || String(error); console.error(error); renderApp(); }
