@@ -40,6 +40,8 @@ const state = {
 let liveInFlight = false;
 let programsInFlight = false;
 window.WATheme?.media?.addEventListener?.("change", () => { if (currentThemePref() === "system") applyTheme("system"); });
+// WebView2 shows its browser menu (refresh, save as, print, more tools) on right-click; this is a desktop app, not a page.
+document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 const PHASE_LABEL = { idle: "尚未检查", checking: "正在检查", upToDate: "已是最新版本", available: "发现新版本", downloading: "正在下载", installing: "正在安装", error: "更新遇到问题" };
 

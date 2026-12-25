@@ -1,3 +1,5 @@
+// Keep WebView2's browser context menu off the always-on-top capture prompt too.
+document.addEventListener("contextmenu", (event) => event.preventDefault());
 const { invoke } = window.__TAURI__.core;
 const bar = document.querySelector(".capture-float");
 const recordButton = document.querySelector(".float-record");
