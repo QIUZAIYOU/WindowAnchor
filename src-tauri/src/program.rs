@@ -20,6 +20,7 @@ impl ProgramCategory {
 
 /// Weixin 4.x hosts every mini program in this shared runtime, including windows shown from a
 /// long-lived hidden process. The window title belongs to one mini program and is never identity.
+#[optimize(speed)]
 pub fn category(exe: &str) -> Option<ProgramCategory> {
     let key = crate::model::exe_key(exe);
     const RUNTIME_SUFFIXES: [&str; 2] = [

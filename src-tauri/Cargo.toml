@@ -1,7 +1,8 @@
 [package]
 name = "window_anchor"
-version = "1.6.2"
+version = "1.6.3"
 edition = "2021"
+rust-version = "1.101"
 description = "把常用的窗口放回熟悉的位置"
 authors = ["QIUZAIYOU"]
 license = "MIT"
@@ -51,3 +52,4 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+trim-paths = "all"

@@ -118,7 +118,7 @@
 
 ## 从源码构建
 
-需要 Windows x64、Rust 稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用），跑前端检查时还需要 Node.js；Python + Pillow 只在重新生成图标或安装器品牌位图时使用（`python scripts/make-installer-art.py`）。应用界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有前端构建步骤。安装器界面在 `installer-ui/ui/`，由独立的 Tauri 窗口承载。
+需要 Windows x64、Rust 1.101 或更新版本的稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用），跑前端检查时还需要 Node.js；Python + Pillow 只在重新生成图标或安装器品牌位图时使用（`python scripts/make-installer-art.py`）。应用界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有前端构建步骤。安装器界面在 `installer-ui/ui/`，由独立的 Tauri 窗口承载。
 
 ```powershell
 # 后端单测；真实 Win32 窗口测试会短暂创建窗口

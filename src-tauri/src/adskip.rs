@@ -47,6 +47,7 @@ pub struct Node {
 impl Node {
     /// Two controls belong to the same bar when their vertical centres are close relative to the
     /// smaller height. The ad label, countdown and close button all sit on one such bar.
+    #[optimize(speed)]
     pub fn same_row(&self, other: &Node) -> bool {
         let self_height = self.bottom - self.top;
         let other_height = other.bottom - other.top;
@@ -112,6 +113,7 @@ pub fn spawn(shared: Arc<Shared>) {
 
 /// Rank of an accessible name that means "skip this ad"; smaller wins when several appear at once.
 /// Anything else is never clicked, so ordinary page controls and window buttons stay untouched.
+#[optimize(speed)]
 pub fn skip_rank(name: &str) -> Option<u8> {
     let label = name.trim();
     if label.is_empty() { return None; }
@@ -123,6 +125,7 @@ pub fn skip_rank(name: &str) -> Option<u8> {
 
 /// Remaining seconds shown by a countdown label such as "23", "5秒后领取" or "跳过 5s".
 /// `None` when the label carries no countdown at all.
+#[optimize(speed)]
 pub fn countdown_value(name: &str) -> Option<u32> {
     let label = name.trim();
     if label.is_empty() { return None; }
@@ -139,6 +142,7 @@ pub fn countdown_value(name: &str) -> Option<u32> {
 
 /// A label telling that the ad already paid out, such as "已获得奖励". "秒获得奖励" only announces
 /// the reward and is not a finished marker.
+#[optimize(speed)]
 fn is_reward_label(name: &str) -> bool {
     let label = name.trim();
     label.contains("已获得") || label.contains("已领取") || label.contains("已完成")
@@ -146,6 +150,7 @@ fn is_reward_label(name: &str) -> bool {
 
 /// For one control: is it on an ad bar, is a positive countdown running there, and does the page
 /// already report the finished reward.
+#[optimize(speed)]
 fn row_state(nodes: &[Node], target: &Node) -> (bool, bool, bool, bool) {
     let ad = nodes.iter().any(|node| node.name.contains("广告") && node.same_row(target));
     let counting = nodes.iter().any(|node| node.same_row(target) && countdown_value(&node.name).map(|value| value > 0).unwrap_or(false));
@@ -156,6 +161,7 @@ fn row_state(nodes: &[Node], target: &Node) -> (bool, bool, bool, bool) {
 
 /// Pick the best control to click right now, if any. `watch` carries what this window already
 /// showed, so a bar is never closed while its countdown may still load or is still running.
+#[optimize(speed)]
 pub fn choose_target(nodes: &[Node], origin: (i32, i32), client: (i32, i32), watch: &mut Watch, _now: Instant) -> Option<(u8, i32, i32, String)> {
     let mut candidates: Vec<(&Node, u8, bool, bool)> = Vec::new();
     for node in nodes {
@@ -188,6 +194,7 @@ pub fn choose_target(nodes: &[Node], origin: (i32, i32), client: (i32, i32), wat
 }
 
 /// Centre of a control in client pixels; `None` when it is not safely inside the client area.
+#[optimize(speed)]
 pub fn click_point(rect: (i32, i32, i32, i32), origin: (i32, i32), client: (i32, i32)) -> Option<(i32, i32)> {
     let (left, top, right, bottom) = rect;
     if right <= left || bottom <= top { return None; }
@@ -221,6 +228,7 @@ fn create_automation() -> Result<IUIAutomation, String> {
 /// Read the page content of one mini-program window and collect the visible accessible nodes with
 /// a measured rectangle. The window frame (menu, minimize, close) is deliberately excluded by
 /// starting at the renderer child.
+#[optimize(speed)]
 fn collect_nodes(automation: &IUIAutomation, hwnd: isize) -> Option<Vec<Node>> {
     let content = crate::platform::web_content_child(hwnd)?;
     let root = unsafe { automation.ElementFromHandle(HWND(content as *mut c_void)) }.ok()?;

@@ -269,6 +269,7 @@ pub struct ArrangementPlan {
     pub scaled: bool,
 }
 
+#[optimize(speed)]
 fn find_target<'a>(rule: &Rule, monitors: &'a [Monitor]) -> Option<&'a Monitor> {
     if let Some(hardware) = rule.monitor.hardware_key.as_deref().filter(|s| !s.is_empty()) {
         let mut matching = monitors.iter().filter(|m| m.hardware_key.as_deref() == Some(hardware));
@@ -289,6 +290,7 @@ pub fn connected_monitor<'a>(rule: &Rule, monitors: &'a [Monitor]) -> Option<&'a
 /// Turn the saved rule into an absolute normal-window rectangle on a currently connected display.
 /// With an unchanged display the saved pixels are used verbatim. With changed DPIs the apparent
 /// (logical) size is kept, and any configuration change is clamped to the current work area.
+#[optimize(speed)]
 pub(crate) fn compute_base_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement> {
     if monitors.is_empty() {
         return None;
@@ -341,6 +343,7 @@ pub(crate) fn compute_base_placement(rule: &Rule, monitors: &[Monitor]) -> Optio
 
 /// The single public placement entry: adapt to the live display, then apply the universal bottom
 /// margin to ordinary windows. Maximized windows ignore the margin because they fill the work area.
+#[optimize(speed)]
 pub fn compute_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement> {
     let mut placement = compute_base_placement(rule, monitors)?;
     let Some(margin) = rule.bottom_margin else { return Some(placement) };
@@ -365,12 +368,14 @@ pub fn compute_placement(rule: &Rule, monitors: &[Monitor]) -> Option<Placement>
 
 /// Windows paths are case-insensitive. Stored identities omit the verbatim prefix so a path
 /// returned by canonicalize and one returned by QueryFullProcessImageName compare equal.
+#[optimize(speed)]
 pub fn exe_key(path: &str) -> String {
     let path = path.trim().trim_matches('"');
     let path = path.strip_prefix(r"\\?\").unwrap_or(path);
     path.replace('/', "\\").trim_end_matches('\\').to_lowercase()
 }
 
+#[optimize(speed)]
 pub fn exe_display_name(exe: &str) -> String {
     exe.rsplit('\\').next().filter(|s| !s.is_empty()).unwrap_or(exe).to_string()
 }
