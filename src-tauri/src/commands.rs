@@ -15,6 +15,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 #[serde(rename_all = "camelCase")]
 pub struct SettingsView {
     pub theme: ThemePreference,
+    pub apply_rules_on_startup: bool,
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
     pub auto_download_updates: bool,
@@ -27,6 +28,7 @@ impl From<&Settings> for SettingsView {
     fn from(s: &Settings) -> Self {
         Self {
             theme: s.theme,
+            apply_rules_on_startup: s.apply_rules_on_startup,
             close_to_tray: s.close_to_tray,
             auto_check_updates: s.auto_check_updates,
             auto_download_updates: s.auto_download_updates,
@@ -493,6 +495,11 @@ pub fn set_autostart(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<()
 #[tauri::command]
 pub fn set_theme(theme: ThemePreference, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
     mutate(shared.inner(), |config| { config.settings.theme = theme; Ok(()) })
+}
+
+#[tauri::command]
+pub fn set_apply_rules_on_startup(enabled: bool, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
+    mutate(shared.inner(), |config| { config.settings.apply_rules_on_startup = enabled; Ok(()) })
 }
 
 #[tauri::command]

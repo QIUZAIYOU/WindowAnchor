@@ -197,12 +197,30 @@ fn build_baseline(cache: &mut HashMap<WindowInstance, String>) -> Tracker {
     tracker
 }
 
+/// Enabled rules whose program currently has a main window, in config order. Startup apply follows
+/// the same once-per-program semantics as the rule page's "立即应用" button.
+fn startup_rule_exes(rules: &[Rule], open_exes: &HashSet<String>) -> Vec<String> {
+    rules.iter().filter(|rule| rule.enabled && open_exes.contains(&rule.exe)).map(|rule| rule.exe.clone()).collect()
+}
+
+fn apply_startup_rules(tracker: &mut Tracker, arrangement: &mut ArrangementSession, open_exes: &HashSet<String>, shared: &Shared) {
+    let rules = match shared.inner.lock() { Ok(state) => state.config.rules.clone(), Err(_) => return };
+    for exe in startup_rule_exes(&rules, open_exes) {
+        if shared.is_paused() || shared.is_exiting() { break; }
+        match fulfill_manual(&exe, Some(&mut *tracker), arrangement, shared) {
+            Ok(report) => crate::store::log_line(&format!("{exe} -> startup apply: {} ({:?})", report.message, report.outcome)),
+            Err(message) => crate::store::log_line(&format!("{exe} -> startup apply skipped: {message}")),
+        }
+    }
+}
+
 fn run(shared: Arc<Shared>, manual: mpsc::Receiver<ManualRequest>) {
     let signal = platform::window_event_signal();
     let _event_hook = platform::start_window_event_hook();
     let mut tracker: Option<Tracker> = None;
     let mut arrangement = ArrangementSession::default();
     let mut exe_cache: HashMap<WindowInstance, String> = HashMap::new();
+    let mut startup_apply_done = false;
     loop {
         // Manual requests are handled even while paused and before observing new windows, so a
         // just-opened target can be claimed without the automatic path also applying to it.
@@ -220,6 +238,16 @@ fn run(shared: Arc<Shared>, manual: mpsc::Receiver<ManualRequest>) {
         if tracker.is_none() {
             tracker = Some(build_baseline(&mut exe_cache));
             arrangement.reset();
+        }
+        if !startup_apply_done {
+            startup_apply_done = true;
+            let wanted = shared.inner.lock().map(|s| s.config.settings.apply_rules_on_startup).unwrap_or(false);
+            if wanted {
+                let open_exes: HashSet<String> = exe_cache.values().cloned().collect();
+                if let Some(state) = tracker.as_mut() {
+                    apply_startup_rules(state, &mut arrangement, &open_exes, &shared);
+                }
+            }
         }
         // Window events and manual requests wake this immediately; the timed sweep covers a missed hook.
         signal.wait(SWEEP);
@@ -759,6 +787,17 @@ mod tests {
         assert_eq!(choose_manual_target(exe, minimized.hwnd, only_minimized).unwrap(), minimized, "an explicitly requested apply may restore the only minimized target");
         assert_eq!(choose_manual_target(exe, 999, candidates()).unwrap(), first, "minimized windows never displace an available visible target");
         assert!(choose_manual_target(exe, 999, vec![make(ineligible, exe, false, false)]).unwrap_err().contains("没有找到"));
+    }
+
+    #[test]
+    fn startup_apply_selects_only_enabled_rules_with_open_windows_in_config_order() {
+        let key = crate::model::MonitorKey { device_path: "A".into(), hardware_key: None, label: "A".into() };
+        let layout = crate::model::Layout { dpi: 96, rotation: 0, width: 1920, height: 1080, work_x: 0, work_y: 0, work_w: 1920, work_h: 1040 };
+        let rule = |exe: &str, enabled: bool| Rule { exe: exe.into(), name: exe.into(), enabled, monitor: key.clone(), layout: layout.clone(), window: crate::model::SavedWindow { x: 0, y: 0, w: 800, h: 600 }, state: crate::model::WindowState::Normal, recorded: None, recorded_at_ms: 0, bottom_margin: None, arrange: None, skip_ads: false };
+        let rules = vec![rule("c:\\apps\\a.exe", true), rule("c:\\apps\\closed.exe", true), rule("c:\\apps\\b.exe", false), rule("c:\\apps\\c.exe", true)];
+        let open: HashSet<String> = ["c:\\apps\\a.exe", "c:\\apps\\b.exe", "c:\\apps\\c.exe", "c:\\apps\\other.exe"].iter().map(|exe| exe.to_string()).collect();
+        assert_eq!(startup_rule_exes(&rules, &open), vec!["c:\\apps\\a.exe".to_string(), "c:\\apps\\c.exe".to_string()]);
+        assert!(startup_rule_exes(&rules, &HashSet::new()).is_empty());
     }
 
     #[test]

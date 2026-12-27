@@ -140,6 +140,8 @@ pub struct PendingReleaseNotes {
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemePreference,
+    /// Apply enabled rules to windows that are already open once, on every launch. Off by default.
+    pub apply_rules_on_startup: bool,
     pub close_to_tray: bool,
     pub auto_check_updates: bool,
     pub auto_download_updates: bool,
@@ -154,6 +156,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemePreference::System,
+            apply_rules_on_startup: false,
             close_to_tray: true,
             auto_check_updates: true,
             auto_download_updates: false,
@@ -520,5 +523,14 @@ mod tests {
         assert_eq!(cfg.settings.theme, ThemePreference::System);
         assert_eq!(serde_json::from_str::<ThemePreference>("\"dark\"").unwrap(), ThemePreference::Dark);
         assert_eq!(serde_json::to_string(&ThemePreference::Light).unwrap(), "\"light\"");
+    }
+
+    #[test]
+    fn apply_rules_on_startup_defaults_off_for_new_and_old_configs() {
+        assert!(!Settings::default().apply_rules_on_startup);
+        let mut value = serde_json::to_value(Config::default()).unwrap();
+        value["settings"].as_object_mut().unwrap().remove("apply_rules_on_startup");
+        let cfg: Config = serde_json::from_value(value).unwrap();
+        assert!(!cfg.settings.apply_rules_on_startup);
     }
 }
