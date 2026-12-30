@@ -44,6 +44,15 @@ window.WATheme?.media?.addEventListener?.("change", () => { if (currentThemePref
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
 const PHASE_LABEL = { idle: "尚未检查", checking: "正在检查", upToDate: "已是最新版本", available: "发现新版本", downloading: "正在下载", installing: "正在安装", error: "更新遇到问题" };
+function downloadProgressHTML(u) {
+  const total = Number.isFinite(u.total) && u.total > 0 ? u.total : null;
+  const downloaded = Math.max(0, Number(u.downloaded) || 0);
+  const pct = total != null && Number.isFinite(u.progress) ? Math.max(0, Math.min(100, Math.round(Number(u.progress)))) : null;
+  const fill = pct == null ? "<i class=\"progress-fill\"></i>" : `<i class="progress-fill" style="width:${pct}%"></i>`;
+  const bar = `<div class="progress-track${pct == null ? " is-indeterminate" : ""}" role="progressbar" aria-label="下载进度" aria-valuemin="0" aria-valuemax="100"${pct == null ? "" : ` aria-valuenow="${pct}"`} aria-valuetext="${pct == null ? "正在下载" : pct + "%"}">${fill}</div>`;
+  const size = total != null ? `${(downloaded / 1048576).toFixed(1)} / ${(total / 1048576).toFixed(1)} MB` : `已下载 ${(downloaded / 1048576).toFixed(1)} MB`;
+  return bar + `<div class="progress-line"><span>${size}</span><span>${pct == null ? "正在下载" : pct + "%"}</span></div>`;
+}
 
 function fmtClock(ms) { const d = new Date(ms); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":"); }
 function fmtHM(ms) { const d = new Date(ms); return [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":"); }
@@ -117,6 +126,33 @@ function toast(message, tone = "success") {
 }
 async function call(name, args) { try { return await invoke(name, args); } catch (error) { throw new Error(typeof error === "string" ? error : (error?.message || String(error))); } }
 
+function railVersionHTML() {
+  const version = state.snapshot?.version || "";
+  const u = state.update;
+  let cls = ""; let iconName = "refresh"; let title = "点击检查更新"; let aria = `当前版本 v${version}，点击检查更新`; let disabled = false; let percent = null; let downloading = false;
+  if (u?.phase === "checking") {
+    cls = " is-checking"; title = "正在检查更新…"; aria = "正在检查更新"; disabled = true;
+  } else if (u?.phase === "downloading") {
+    const known = u.total != null && u.progress != null;
+    const next = u.version ? ` v${u.version}` : "";
+    downloading = true; cls = " is-downloading"; iconName = "download";
+    if (known) {
+      percent = Math.max(0, Math.min(100, Math.round(Number(u.progress))));
+      title = `正在下载${next}：${percent}%`; aria = `正在下载${next}，已下载 ${percent}%，点击查看进度`;
+    } else { title = `正在下载${next}…`; aria = `正在下载${next}，点击查看进度`; }
+  } else if (u && (u.phase === "available" || u.phase === "downloaded" || (u.phase === "error" && u.version))) {
+    const next = `v${u.version || ""}`;
+    cls = " has-offer";
+    iconName = u.phase === "error" ? "alert-triangle" : "download";
+    title = u.phase === "downloaded" ? `${next} 已下载完成，点击查看` : u.phase === "available" ? `发现新版本 ${next}，点击查看` : "更新没有完成，点击查看";
+    aria = title;
+  }
+  const pct = percent == null ? "" : `<span class="rail-version-pct">${percent}%</span>`;
+  const dot = cls === " has-offer" ? `<span class="rail-version-dot" aria-hidden="true"></span>` : "";
+  const bar = downloading ? `<span class="rail-version-progress${percent == null ? " is-indeterminate" : ""}" aria-hidden="true">${percent == null ? "<i></i>" : `<i style="width:${percent}%"></i>`}</span>` : "";
+  return `<button class="rail-version${cls}" id="rail-version" type="button" data-action="rail-update" title="${esc(title)}" aria-label="${esc(aria)}"${disabled ? " disabled" : ""}><span class="rail-version-row">${icon(iconName)}<span>${esc("v" + version)}</span>${pct}${dot}</span>${bar}</button>`;
+}
+function patchRailVersion() { const el = document.getElementById("rail-version"); if (el && state.snapshot) el.outerHTML = railVersionHTML(); }
 function railHTML(active) {
   const s = state.snapshot; const paused = !!s?.paused; const count = s ? s.rules.length : 0; const displays = s ? s.monitors.length : 0;
   return `<aside class="rail" data-active="${active}">
@@ -136,7 +172,7 @@ function railHTML(active) {
       <p>${paused ? "新窗口暂时不会被摆放。<br>继续后，只处理之后新打开的窗口。" : "留意新打开的主窗口，<br>每扇窗口只摆放一次。"}</p>
       <button class="rail-pause" type="button" data-action="toggle-pause">${icon(paused ? "player-play" : "player-pause")}<span>${paused ? "继续监听" : "暂停监听"}</span></button>
     </div>
-    <div class="rail-foot"><a class="rail-settings" href="#settings" data-route="settings">${icon("settings")}<span>设置</span></a><span class="rail-version">v${esc(s?.version || "")}</span></div>
+    <div class="rail-foot"><a class="rail-settings" href="#settings" data-route="settings">${icon("settings")}<span>设置</span></a>${railVersionHTML()}</div>
   </aside>`;
 }
 const WINDOW_GLYPHS = {
@@ -416,7 +452,7 @@ function updateRegionHTML() {
   if (u.phase === "checking") { title = "正在检查更新"; sub = "正在向 GitHub Releases 查询最新版本…"; action = `<button class="row-btn" type="button" disabled>${icon("refresh")}检查中</button>`; }
   else if (u.phase === "upToDate") { title = `已是最新版本 <span class="version-chip">v${esc(s.version)}</span>`; sub = `当前没有可用更新${checked ? ` · 上次检查 ${fmtShort(checked)}` : ""}。更新包来自 GitHub Releases，安装时校验签名后重启。`; action = `<button class="row-btn" type="button" data-action="check-update">${icon("refresh")}重新检查</button>`; }
   else if (u.phase === "available") { iconName = "download"; title = `发现新版本 <span class="version-chip">v${esc(u.version)}</span>`; sub = `当前 v${esc(s.version)} · 下载并安装后会自动重启。`; action = `<button class="row-btn is-primary" type="button" data-action="install-update">${icon("download")}下载并安装</button>`; }
-  else if (u.phase === "downloading") { iconName = "download"; title = `正在下载 v${esc(u.version || "")}`; sub = u.total ? `${(u.downloaded / 1048576).toFixed(1)} / ${(u.total / 1048576).toFixed(1)} MB · ${u.progress ?? 0}%` : `已下载 ${(u.downloaded / 1048576).toFixed(1)} MB · ${u.progress ?? 0}%`; action = ""; bar = `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${u.progress ?? 0}"><i class="progress-fill" style="width:${u.progress ?? 0}%"></i></div>`; }
+  else if (u.phase === "downloading") { iconName = "download"; title = `正在下载 v${esc(u.version || "")}`; sub = "下载完成后会校验发布签名，再交给你确认安装。"; action = ""; bar = downloadProgressHTML(u); }
   else if (u.phase === "downloaded") { iconName = "download"; title = `v${esc(u.version || "")} 已下载完成`; sub = "安装包已通过签名校验，可以开始安装。"; action = `<button class="row-btn is-primary" type="button" data-action="install-update">${icon("arrow-right")}立即安装</button>`; }
   else if (u.phase === "installing") { title = "正在安装，应用会重新启动"; sub = "更新包已经下载并通过签名校验，请稍候。"; action = ""; bar = `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><i class="progress-fill" style="width:100%"></i></div>`; }
   else if (u.phase === "error") { iconName = "alert-triangle"; title = "更新没有完成"; sub = `<span class="update-error">${esc(u.error || "请稍后重试。")}</span>`; action = u.version ? `<button class="row-btn is-primary" type="button" data-action="install-update">${icon("download")}重试安装</button>` : `<button class="row-btn" type="button" data-action="check-update">${icon("refresh")}重试</button>`; }
@@ -499,7 +535,7 @@ function helpDialogHTML() {
     <h3>什么时候归位</h3><p>WindowAnchor 默认只在你打开新窗口时立即检查：程序没有打开的主窗口时，第一扇新打开的主窗口会按规则摆放一次；同一会话里的后续窗口、已经打开的窗口以及最小化或还原都不会触发定位。在设置里开启「启动时立即应用已有规则」后，每次启动还会把当时已经打开、有已启用规则的窗口按规则应用一次（效果和「立即应用」相同；开启自动排列的微信小程序规则会排好当前所有小程序窗口），之后仍只处理新开的窗口。如果窗口已经在目标位置或已经是目标最大化状态，就不去动它。需要调整时只执行一次，之后只核对结果，允许 1 px 的普通窗口误差；应用保留自己的位置时不会反复争抢。它不会启动应用，也不会改变应用自己的启动设置。需要马上重排当前窗口时，点「立即应用」即可只处理一次。窗口已经最小化时会直接更新还原位置，全程留在任务栏；需要临时测量时窗口会保持不可见，不会闪出旧位置。</p>
     <h3>屏幕不在或布局变了</h3><p>目标显示器在线且布局未变时，恢复记录的像素位置和大小。分辨率、缩放或排列改变时，按新布局换算并收进工作区。目标屏离线时先临时摆到当前主屏，原规则继续指向原来的屏幕，不会写回，也不会在屏幕回来后追回已经打开的窗口。</p>
     <h3>暂停、托盘与开机启动</h3><p>暂停只影响本次运行，继续后只处理之后出现的窗口。开启“关闭窗口后留在托盘”时，点关闭只是隐藏窗口，要从托盘菜单选择“退出”才会停止监听。开机启动只写入当前用户的 Windows 启动项。登录后由 Windows 启动，届时也需要确认管理员权限，设置页随时可以关闭。</p>
-    <h3>数据与更新</h3><p>配置、备份、活动记录和日志默认放在安装目录下的 <code>data</code>、<code>config</code>、<code>logs</code>。可以在“设置 → 数据与日志”里分别更改保存位置，WindowAnchor 会把对应类别的现有文件一起迁移，并把之后的读写切换到新文件夹。诊断日志超过 512 KB 会轮换，不含窗口标题、文档内容或屏幕画面。检查更新会访问 GitHub Releases：默认每约 24 小时在后台查一次（失败后约 2 小时重试）；可选的“自动下载更新”会在后台下载并校验签名，但不会在按流量计费的网络上自动下载；安装前仍会询问你。</p>
+    <h3>数据与更新</h3><p>配置、备份、活动记录和日志默认放在安装目录下的 <code>data</code>、<code>config</code>、<code>logs</code>。可以在“设置 → 数据与日志”里分别更改保存位置，WindowAnchor 会把对应类别的现有文件一起迁移，并把之后的读写切换到新文件夹。诊断日志超过 512 KB 会轮换，不含窗口标题、文档内容或屏幕画面。检查更新会访问 GitHub Releases：默认每约 24 小时在后台查一次（失败后约 2 小时重试）；可选的“自动下载更新”会在后台下载并校验签名，但不会在按流量计费的网络上自动下载；安装前仍会询问你。点击左侧底部的版本号也可以检查更新；有新版本会直接弹窗，下载时会显示进度条。</p>
   </div><div class="help-foot"><button class="btn btn-primary" type="button" data-action="close-help">知道了</button></div></section></div>`;
 }
 
@@ -514,7 +550,7 @@ function updateDialogHTML() {
   let iconName = "download"; if (u.phase === "error") iconName = "alert-triangle"; if (u.phase === "installing") iconName = "refresh";
   let content = `<div class="update-version-line"><span class="version-chip">v${esc(s.version)}</span>${icon("arrow-right")}<span class="version-chip">v${esc(u.version || "")}</span></div>`;
   if (u.notes) content += `<div class="update-notes">${esc(u.notes)}</div>`;
-  if (u.phase === "downloading") content += `<div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${u.progress ?? 0}"><i class="progress-fill" style="width:${u.progress ?? 0}%"></i></div><div class="progress-line"><span>${u.total ? `${(u.downloaded / 1048576).toFixed(1)} / ${(u.total / 1048576).toFixed(1)} MB` : `已下载 ${(u.downloaded / 1048576).toFixed(1)} MB`}</span><span>${u.progress ?? 0}%</span></div>`;
+  if (u.phase === "downloading") content += downloadProgressHTML(u);
   if (u.phase === "downloaded") content += `<p style="margin-top:10px">安装包已通过签名校验，可以开始安装。安装程序会替换程序文件并重新打开 WindowAnchor，规则和运行历史会保留。</p>`;
   if (u.phase === "installing") content += `<div class="progress-track"><i class="progress-fill" style="width:100%"></i></div><p style="margin-top:9px">更新包已经下载并通过签名校验。安装程序会替换程序文件并重新打开 WindowAnchor，规则和运行历史会保留。</p>`;
   if (u.phase === "error") content += `<p style="margin-top:10px" class="update-error">${esc(u.error || "请稍后重试。")}</p><p style="margin-top:6px">当前 v${esc(s.version)} 仍可继续使用。${u.version ? "下载好的安装包会再次经过签名校验。" : ""}</p>`;
@@ -646,9 +682,15 @@ async function setTheme(pref) {
   try { await call("set_theme", { theme: next }); applyTheme(next); toast(`界面主题：${THEME_LABEL[next]}`); await refresh(); }
   catch (error) { toast(error.message, "error"); }
 }
+async function openRailUpdate() {
+  const u = state.update;
+  if (u && (u.phase === "available" || u.phase === "downloading" || u.phase === "downloaded" || (u.phase === "error" && u.version))) { state.promptUpdate = true; renderOverlays(); return; }
+  if (u?.phase === "checking") { toast("正在检查更新…"); return; }
+  await checkUpdate(true);
+}
 async function checkUpdate(manual) { try { const result = await call("check_for_update", { manual }); state.update = result; state.lastUpdatePhase = result.phase; if (result.phase === "available") state.promptUpdate = true; await refresh(); renderUpdateArea(); if (manual && result.phase === "upToDate") toast("已经是最新版本"); } catch (error) { try { state.update = await call("get_update_state"); } catch (_) {} state.lastUpdatePhase = state.update?.phase || "error"; if (manual) await refresh(); renderUpdateArea(); if (manual) toast(error.message, "error"); } }
 async function installUpdate() { state.promptUpdate = true; renderOverlays(); try { const result = await call("install_update"); state.update = result; state.lastUpdatePhase = result.phase; renderUpdateArea(); } catch (error) { try { state.update = await call("get_update_state"); } catch (_) {} renderUpdateArea(); toast(error.message, "error"); } }
-function renderUpdateArea() { if (state.route === "settings" && state.snapshot) { const old = document.getElementById("update-region"); if (old) old.outerHTML = updateRegionHTML(); } renderOverlays(); }
+function renderUpdateArea() { patchRailVersion(); if (state.route === "settings" && state.snapshot) { const old = document.getElementById("update-region"); if (old) old.outerHTML = updateRegionHTML(); } renderOverlays(); }
 async function maybeAutoCheck() {
   const s = state.snapshot; if (!s || !s.settings || !s.settings.autoCheckUpdates) return;
   const ph = state.update && state.update.phase;
@@ -875,6 +917,7 @@ async function handleAction(action, el) {
     case "confirm-move-storage": confirmMoveStorage(); return;
     case "toggle-autostart": case "toggle-close-tray": case "toggle-apply-on-startup": case "toggle-auto-update": case "toggle-auto-download": case "toggle-update-notify": case "toggle-release-notes": toggleSetting(action); return;
     case "set-theme": setTheme(el.dataset.theme); return;
+    case "rail-update": openRailUpdate(); return;
     case "check-update": checkUpdate(true); return;
     case "install-update": installUpdate(); return;
     case "dismiss-update": state.promptUpdate = false; renderOverlays(); return;
@@ -889,9 +932,10 @@ async function handleAction(action, el) {
 
 function onUpdateEvent(view) {
   const prev = state.lastUpdatePhase; state.update = view; state.lastUpdatePhase = view.phase;
-  if (view.phase === "available" && prev === "checking" && !state.snapshot?.settings?.autoDownloadUpdates) state.promptUpdate = true;
+  if (view.phase === "available" && prev === "checking") state.promptUpdate = true;
   if (view.phase === "downloaded" && prev === "downloading") state.promptUpdate = true;
   if (view.phase === "error" && (prev === "downloading" || prev === "installing") && !state.promptUpdate) toast(view.error || "更新没有完成。", "error");
+  patchRailVersion();
   if (state.route === "settings" && state.snapshot) { const old = document.getElementById("update-region"); if (old) old.outerHTML = updateRegionHTML(); } renderOverlays();
 }
 function tick() { if (state.route === "activity" && state.snapshot) { const el = document.getElementById("session-time"); if (el) el.textContent = fmtDuration((Date.now() - state.snapshot.startedAtMs) / 1000); } }

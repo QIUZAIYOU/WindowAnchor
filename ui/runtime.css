@@ -89,6 +89,9 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .update-error { color: var(--red); }
 .progress-track { height: 5px; border-radius: 99px; background: #E3EAE4; overflow: hidden; margin-top: 8px; }
 .progress-fill { display: block; height: 100%; border-radius: inherit; background: var(--pine); transition: width 120ms linear; }
+.progress-track.is-indeterminate .progress-fill { width: 35%; animation: progress-indeterminate 1.2s ease-in-out infinite; }
+@keyframes progress-indeterminate { from { transform: translateX(-110%); } to { transform: translateX(310%); } }
+@media (prefers-reduced-motion: reduce) { .progress-track.is-indeterminate .progress-fill { width: 100%; animation: none; opacity: .55; } }
 .progress-line { display: flex; justify-content: space-between; color: #586E64; font-size: 11px; margin-top: 5px; }
 .about-foot .foot-caption { min-width: 0; }
 .about-link { flex: none; white-space: nowrap; }

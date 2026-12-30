@@ -72,7 +72,21 @@ h1, h2, h3, p { margin: 0; }
 .rail[data-active="settings"] .rail-settings { color: #F4FAF6; background: #1D3B32; font-weight: 600; box-shadow: inset 0 0 0 1px rgba(255,255,255,.045); }
 .rail[data-active="settings"] .rail-settings .icon { color: var(--lime); }
 .rail[data-active="settings"] .rail-settings:hover { background: #214237; }
-.rail-version { font-family: var(--font-mono); font-size: 11px; letter-spacing: .01em; color: #A0B9AE; }
+.rail-version { appearance: none; margin: -5px -2px -5px 0; padding: 5px 6px; border: 0; border-radius: 6px; display: inline-flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; max-width: 126px; background: transparent; font-family: var(--font-mono); font-size: 11px; line-height: 1.2; letter-spacing: .01em; color: #A0B9AE; transition: color var(--dur) var(--ease), background var(--dur) var(--ease); }
+.rail-version-row { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
+.rail-version .icon { width: 12px; height: 12px; color: #7F9D91; }
+.rail-version:hover { color: #F3F9F6; background: rgba(255,255,255,.05); }
+.rail-version:hover .icon { color: #C7D9D0; }
+.rail-version:disabled { cursor: wait; opacity: .75; }
+.rail-version.is-checking .icon { animation: rail-spin 900ms linear infinite; }
+.rail-version.has-offer, .rail-version.is-downloading { color: #E4F4EC; }
+.rail-version-pct { color: var(--lime); font-variant-numeric: tabular-nums; }
+.rail-version-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--lime); box-shadow: 0 0 0 2px rgba(210,243,107,.12); }
+.rail-version-progress { display: block; height: 3px; overflow: hidden; border-radius: 99px; background: rgba(255,255,255,.12); }
+.rail-version-progress i { display: block; height: 100%; border-radius: inherit; background: var(--lime); transition: width 120ms linear; }
+.rail-version-progress.is-indeterminate i { width: 35%; animation: progress-indeterminate 1.2s ease-in-out infinite; }
+@keyframes rail-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rail-version.is-checking .icon { animation: none; } .rail-version-progress.is-indeterminate i { width: 100%; animation: none; opacity: .65; } }
 
 /* Self-drawn title bar: the whole strip is draggable except the window controls. */
 .topbar { flex: none; height: 48px; padding: 0 0 0 30px; display: flex; align-items: center; justify-content: space-between; background: #F8FAF7; border-bottom: 1px solid rgba(20,35,31,.075); user-select: none; -webkit-user-select: none; }
