@@ -54,11 +54,12 @@ pub struct UpdateRuntime {
     pending: Mutex<Option<Update>>,
     downloaded: Mutex<Option<Downloaded>>,
     busy: AtomicBool,
+    refreshing: AtomicBool,
 }
 
 impl UpdateRuntime {
     pub fn new(current_version: &str) -> Self {
-        Self { view: Mutex::new(UpdateView::idle(current_version)), pending: Mutex::new(None), downloaded: Mutex::new(None), busy: AtomicBool::new(false) }
+        Self { view: Mutex::new(UpdateView::idle(current_version)), pending: Mutex::new(None), downloaded: Mutex::new(None), busy: AtomicBool::new(false), refreshing: AtomicBool::new(false) }
     }
 
     fn view(&self) -> UpdateView {
@@ -179,6 +180,21 @@ async fn check_private_release(app: &tauri::AppHandle, token: &str) -> Result<Op
     updater.restore_update(manifest).map_err(|e| friendly_error(&e.to_string()))
 }
 
+async fn fetch_latest_update(app: &tauri::AppHandle) -> Result<Option<Update>, String> {
+    if let Some(token) = read_token() {
+        // Authenticated private releases need GitHub API asset URLs, not the public static URL.
+        check_private_release(app, &token).await
+    } else {
+        let updater = app.updater_builder().timeout(Duration::from_secs(30)).build().map_err(|e| friendly_error(&e.to_string()))?;
+        updater.check().await.map_err(|e| friendly_error(&e.to_string()))
+    }
+}
+
+/// Whether a still-waiting offer should be replaced by the release that is latest now.
+fn offer_needs_replace(offered_version: Option<&str>, latest_version: Option<&str>) -> bool {
+    matches!(latest_version, Some(latest) if offered_version != Some(latest))
+}
+
 async fn download_bytes(rt: &UpdateRuntime, shared: &Shared, update: &Update) -> Result<Vec<u8>, String> {
     let mut view = rt.view();
     view.phase = UpdatePhase::Downloading;
@@ -257,6 +273,67 @@ pub fn get_update_state(runtime: State<'_, UpdateRuntime>) -> UpdateView {
     runtime.view()
 }
 
+/// Re-checks the update source while an offered update is waiting for the user, so an open dialog
+/// does not keep offering a release that has already been superseded. The visible offer is left
+/// alone when the check fails, finds nothing newer, or another operation changed it meanwhile.
+#[tauri::command]
+pub async fn refresh_update(app: tauri::AppHandle, runtime: State<'_, UpdateRuntime>, shared: State<'_, Arc<Shared>>) -> Result<UpdateView, String> {
+    let rt = runtime.inner();
+    let shared = shared.inner().clone();
+    let offered = rt.view();
+    if !matches!(offered.phase, UpdatePhase::Available | UpdatePhase::Downloaded) {
+        return Ok(offered);
+    }
+    if rt.refreshing.swap(true, Ordering::SeqCst) {
+        return Ok(offered);
+    }
+    let result = fetch_latest_update(&app).await;
+    rt.refreshing.store(false, Ordering::SeqCst);
+    let checked_at = now_ms();
+    match result {
+        Ok(Some(update)) if offer_needs_replace(offered.version.as_deref(), Some(update.version.as_str())) => {
+            let current = rt.view();
+            if !matches!(current.phase, UpdatePhase::Available | UpdatePhase::Downloaded) || current.version != offered.version {
+                return Ok(current);
+            }
+            let Ok(mut pending) = rt.pending.lock() else { return Ok(current) };
+            *pending = Some(update.clone());
+            drop(pending);
+            if let Ok(mut downloaded) = rt.downloaded.lock() { *downloaded = None; }
+            let mut next = rt.view();
+            next.phase = UpdatePhase::Available;
+            next.version = Some(update.version.clone());
+            next.notes = update.body.clone();
+            next.published_at = update.date.map(|d| d.to_string());
+            next.error = None;
+            next.checked_at_ms = Some(checked_at);
+            next.downloaded = 0;
+            next.total = None;
+            next.progress = None;
+            rt.publish(&shared, next);
+            remember_check(&shared, checked_at);
+            crate::store::log_line(&format!("update offer refreshed: {}", update.version));
+            maybe_start_auto_download(&app, &shared);
+            Ok(rt.view())
+        }
+        Ok(_) => {
+            let mut view = rt.view();
+            view.checked_at_ms = Some(checked_at);
+            if let Ok(mut slot) = rt.view.lock() { slot.checked_at_ms = Some(checked_at); }
+            remember_check(&shared, checked_at);
+            Ok(view)
+        }
+        Err(message) => {
+            crate::store::log_line(&format!("update refresh failed: {message}"));
+            let mut view = rt.view();
+            view.checked_at_ms = Some(checked_at);
+            if let Ok(mut slot) = rt.view.lock() { slot.checked_at_ms = Some(checked_at); }
+            remember_check(&shared, checked_at);
+            Ok(view)
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn check_for_update(app: tauri::AppHandle, runtime: State<'_, UpdateRuntime>, shared: State<'_, Arc<Shared>>, manual: bool) -> Result<UpdateView, String> {
     let rt = runtime.inner();
@@ -280,15 +357,7 @@ pub async fn check_for_update(app: tauri::AppHandle, runtime: State<'_, UpdateRu
     view.checked_at_ms = Some(now_ms());
     rt.publish(&store_shared, view);
 
-    let result = async {
-        if let Some(token) = read_token() {
-            // Authenticated private releases need GitHub API asset URLs, not the public static URL.
-            check_private_release(&app, &token).await
-        } else {
-            let updater = app.updater_builder().timeout(Duration::from_secs(30)).build().map_err(|e| friendly_error(&e.to_string()))?;
-            updater.check().await.map_err(|e| friendly_error(&e.to_string()))
-        }
-    }.await;
+    let result = fetch_latest_update(&app).await;
 
     rt.busy.store(false, Ordering::SeqCst);
     let checked_at = now_ms();
@@ -403,5 +472,19 @@ pub async fn install_update(runtime: State<'_, UpdateRuntime>, shared: State<'_,
             crate::store::log_line("update install failed");
             Err(message)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offer_is_replaced_only_when_the_latest_release_differs() {
+        assert!(!offer_needs_replace(Some("1.6.2"), Some("1.6.2")));
+        assert!(offer_needs_replace(Some("1.6.2"), Some("1.7.0")));
+        assert!(offer_needs_replace(Some("1.6.2"), Some("1.6.1")));
+        assert!(!offer_needs_replace(Some("1.6.2"), None));
+        assert!(!offer_needs_replace(None, None));
     }
 }

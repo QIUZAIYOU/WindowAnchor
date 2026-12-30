@@ -110,6 +110,7 @@ pub fn run() {
             commands::migrate_storage_folder,
             updater::get_update_state,
             updater::check_for_update,
+            updater::refresh_update,
             updater::install_update,
         ])
         .setup(move |app| {

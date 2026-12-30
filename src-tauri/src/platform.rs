@@ -390,6 +390,25 @@ fn is_cloaked(hwnd: HWND) -> bool {
     hr >= 0 && cloaked != 0
 }
 
+/// Tauri's skip_taskbar only removes the taskbar tab; it does not set WS_EX_TOOLWINDOW.
+/// A topmost, non-resizable panel that covers only a small part of its work area is an auxiliary
+/// window (update toast, widget, overlay), not a program's main window. Keeping both size bounds
+/// and the resize-frame check leaves normal always-on-top application windows eligible.
+fn is_auxiliary_panel(h: HWND, r: RECT, style: u32, ex_style: u32) -> bool {
+    if ex_style & WS_EX_TOPMOST == 0 || style & WS_THICKFRAME != 0 { return false; }
+    unsafe {
+        let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        let mut info: MONITORINFO = zeroed();
+        info.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut info) == 0 { return false; }
+        let work_w = (info.rcWork.right - info.rcWork.left) as i64;
+        let work_h = (info.rcWork.bottom - info.rcWork.top) as i64;
+        let width = (r.right - r.left) as i64;
+        let height = (r.bottom - r.top) as i64;
+        work_w > 0 && work_h > 0 && width * 5 <= work_w * 3 && height * 5 <= work_h * 2
+    }
+}
+
 fn is_main_window(h: HWND, include_minimized: bool) -> bool {
     unsafe {
         if IsWindow(h) == 0 {
@@ -403,10 +422,12 @@ fn is_main_window(h: HWND, include_minimized: bool) -> bool {
             return false;
         }
         if !GetWindow(h, GW_OWNER).is_null() || GetAncestor(h, GA_ROOT) != h { return false; }
+        let style = GetWindowLongPtrW(h, GWL_STYLE) as u32;
         let ex_style = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
         if ex_style & WS_EX_TOOLWINDOW != 0 || h == GetShellWindow() { return false; }
         let mut r: RECT = zeroed();
         if GetWindowRect(h, &mut r) == 0 || r.right <= r.left || r.bottom <= r.top { return false; }
+        if is_auxiliary_panel(h, r, style, ex_style) { return false; }
         !is_cloaked(h)
     }
 }
@@ -669,9 +690,10 @@ fn normal_placement(hwnd: isize) -> Option<(SavedWindow, WindowState, RECT)> {
 }
 
 fn unsupported_capture_exe(exe: &str) -> Option<&'static str> {
-    const HOSTS: [&str; 8] = [
+    const HOSTS: [&str; 10] = [
         "applicationframehost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
         "searchhost.exe", "searchapp.exe", "lockapp.exe", "textinputhost.exe", "systemsettings.exe",
+        "shellhost.exe", "monotificationux.exe",
     ];
     let name = exe.rsplit('\\').next().unwrap_or(exe);
     if HOSTS.contains(&name) {
@@ -1253,6 +1275,31 @@ mod tests {
         assert!(!found.contains(&"c:\\not-this-install\\missing.exe".to_string()));
     }
 
+    #[test]
+    fn compact_topmost_non_resizable_panel_is_not_a_main_window() {
+        enable_per_monitor_dpi_awareness();
+        let normal = create_test_window();
+        assert!(is_app_window(normal.0));
+        // A Tauri/Wry toast: always on top, resizable(false), no native resize frame, small panel.
+        let notification = create_test_window_with(
+            WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            WS_EX_TOPMOST | WS_EX_APPWINDOW | WS_EX_WINDOWEDGE,
+            372, 118,
+        );
+        assert!(!is_main_window(hwnd_of(notification.0), true), "an update toast must not be mistaken for a program window");
+        let plain_small = create_test_window_with(WS_CAPTION | WS_SYSMENU | WS_VISIBLE, 0, 372, 118);
+        assert!(is_app_window(plain_small.0), "a small window that is not topmost remains a valid target");
+        let topmost_resizable = create_test_window_with(WS_OVERLAPPEDWINDOW | WS_VISIBLE, WS_EX_TOPMOST, 520, 360);
+        assert!(is_app_window(topmost_resizable.0), "an always-on-top resizable application window remains eligible");
+    }
+
+    #[test]
+    fn system_notification_hosts_are_not_capture_targets() {
+        assert!(unsupported_capture_exe(r"c:\windows\system32\shellhost.exe").is_some());
+        assert!(unsupported_capture_exe(r"c:\windows\system32\monotificationux.exe").is_some());
+        assert!(unsupported_capture_exe(r"c:\apps\stackdeck.exe").is_none());
+    }
+
     struct TestWindow(isize);
     impl Drop for TestWindow {
         fn drop(&mut self) {
@@ -1260,21 +1307,25 @@ mod tests {
         }
     }
 
-    fn create_test_window() -> TestWindow {
+    fn create_test_window_with(style: u32, ex_style: u32, width: i32, height: i32) -> TestWindow {
         let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
         let title: Vec<u16> = "WindowAnchor platform test\0".encode_utf16().collect();
         let hwnd = unsafe {
             CreateWindowExW(
-                0,
+                ex_style,
                 class.as_ptr(),
                 title.as_ptr(),
-                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                80, 80, 520, 360,
+                style,
+                80, 80, width, height,
                 ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null(),
             )
         };
         assert!(!hwnd.is_null(), "could not create a Win32 test window");
         TestWindow(hwnd as isize)
+    }
+
+    fn create_test_window() -> TestWindow {
+        create_test_window_with(WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 520, 360)
     }
 
     fn sample_rule(m: &Monitor) -> Rule {

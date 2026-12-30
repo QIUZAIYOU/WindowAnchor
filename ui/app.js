@@ -659,6 +659,20 @@ async function maybeAutoCheck() {
   if (last && Date.now() - last < wait) return;
   await checkUpdate(false);
 }
+// An offer that is still waiting (dialog open or dismissed) is re-checked every few minutes, so a
+// release published after the last check replaces the stale version instead of being installed later.
+const OFFER_REFRESH_MS = 5 * 60 * 1000;
+async function refreshOfferedUpdate() {
+  const u = state.update;
+  if (!u || (u.phase !== "available" && u.phase !== "downloaded")) return;
+  if (Date.now() - (u.checkedAtMs || 0) < OFFER_REFRESH_MS) return;
+  try {
+    const view = await call("refresh_update");
+    if (!view) return;
+    state.update = view; state.lastUpdatePhase = view.phase;
+    renderUpdateArea();
+  } catch (_) {}
+}
 
 function discardDraft() { state.draftDirty = false; state.fieldErrors = {}; state.targetMenu = false; state.moreMenu = false; const r = selectedRule(); state.draft = r ? draftFromRule(r) : null; }
 function beginCapture(force = false) {
@@ -895,7 +909,7 @@ document.addEventListener("click", (event) => {
   if (state.moreMenu && !event.target.closest(".more-wrap")) { state.moreMenu = false; renderApp(); }
   if (state.targetMenuInModal && !event.target.closest(".select-wrap")) { state.targetMenuInModal = false; renderAll(); }
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollProgramStatuses(); pollLiveStatus(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollProgramStatuses(); pollLiveStatus(); refreshOfferedUpdate(); } });
 document.addEventListener("input", (event) => {
   const target = event.target; if (!target || !target.id) return; const id = target.id;
   if (id === "rule-search") { state.search = target.value; state.focusSearch = true; renderApp(); return; }
@@ -940,7 +954,7 @@ async function boot() {
     await listen("update-state", (event) => onUpdateEvent(event.payload));
     const [snap, update] = await Promise.all([call("get_snapshot"), call("get_update_state")]); state.snapshot = snap; state.update = update; state.lastUpdatePhase = update.phase; syncTheme(); syncSelection(); renderAll();
     if (snap.settings?.showReleaseNotesAfterUpdate !== false) { call("take_pending_release_notes").then((pending) => { if (pending && pending.notes && !state.modal) { state.modal = { type: "release-notes", version: pending.version, notes: pending.notes }; renderOverlays(); } }).catch(() => {}); }
-    setInterval(tick, 1000); setInterval(() => { pollProgramStatuses(); pollLiveStatus(); }, 500); setTimeout(() => { maybeAutoCheck().catch((error) => console.error("auto update", error)); }, 3500); setInterval(() => { maybeAutoCheck().catch(() => {}); }, 3600 * 1000);
+    setInterval(tick, 1000); setInterval(() => { pollProgramStatuses(); pollLiveStatus(); }, 500); setTimeout(() => { maybeAutoCheck().catch((error) => console.error("auto update", error)); }, 3500); setInterval(() => { maybeAutoCheck().catch(() => {}); }, 3600 * 1000); setInterval(() => { refreshOfferedUpdate(); }, 60 * 1000);
   } catch (error) { state.loadError = error?.message || String(error); console.error(error); renderApp(); }
 }
 boot();
