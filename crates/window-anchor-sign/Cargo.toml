@@ -1,0 +1,14 @@
+[package]
+name = "window-anchor-sign"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "WindowAnchor 发布签名工具（minisign，输出更新器兼容的 .sig）"
+
+[[bin]]
+name = "window-anchor-sign"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.23"
+minisign = "0.11"

@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/window-anchor", "crates/window-anchor-sign"]
+exclude = ["installer-ui"]
+
+[workspace.package]
+version = "1.7.3"
+edition = "2021"
+rust-version = "1.101"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+trim-paths = "all"

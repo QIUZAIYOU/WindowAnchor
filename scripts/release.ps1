@@ -9,20 +9,13 @@ $Root = Split-Path -Parent $PSScriptRoot
 $Repo = "QIUZAIYOU/WindowAnchor"
 Set-Location -LiteralPath $Root
 
-# Version must be bumped in both Rust manifests, Tauri configs and lockfiles before tagging.
-$manifest = Get-Content -LiteralPath "src-tauri/Cargo.toml" -Raw
-$manifestVersion = [regex]::Match($manifest, '(?ms)^\[package\]\s*\r?\n.*?^version\s*=\s*"([^"]+)"').Groups[1].Value
-$tauriVersion = (Get-Content -LiteralPath "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
-$lock = Get-Content -LiteralPath "src-tauri/Cargo.lock" -Raw
-$lockVersion = [regex]::Match($lock, '(?ms)\[\[package\]\]\r?\nname = "window_anchor"\r?\nversion = "([^"]+)"').Groups[1].Value
-if (@($manifestVersion, $tauriVersion, $lockVersion) | Where-Object { $_ -ne $Version }) { throw "Version mismatch: want $Version; Cargo.toml=$manifestVersion tauri.conf.json=$tauriVersion Cargo.lock=$lockVersion" }
+# Version must be bumped in the workspace manifest (all crates inherit it) and the installer manifest.
+$workspace = Get-Content -LiteralPath "Cargo.toml" -Raw
+$workspaceVersion = [regex]::Match($workspace, '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"').Groups[1].Value
 $setupManifest = Get-Content -LiteralPath "installer-ui/Cargo.toml" -Raw
-$setupManifestVersion = [regex]::Match($setupManifest, '(?ms)^\[package\]\s*\r?\n.*?^version\s*=\s*"([^"]+)"').Groups[1].Value
-$setupTauriVersion = (Get-Content -LiteralPath "installer-ui/tauri.conf.json" -Raw | ConvertFrom-Json).version
-$setupLock = Get-Content -LiteralPath "installer-ui/Cargo.lock" -Raw
-$setupLockVersion = [regex]::Match($setupLock, '(?ms)\[\[package\]\]\r?\nname = "window_anchor_setup"\r?\nversion = "([^"]+)"').Groups[1].Value
-if (@($setupManifestVersion, $setupTauriVersion, $setupLockVersion) | Where-Object { $_ -ne $Version }) { throw "Setup version mismatch: want $Version; Cargo.toml=$setupManifestVersion tauri.conf.json=$setupTauriVersion Cargo.lock=$setupLockVersion" }
-Write-Host "Version $Version matches the app and setup manifests, Tauri configs and lockfiles."
+$setupVersion = [regex]::Match($setupManifest, '(?ms)^\[package\].*?^version\s*=\s*"([^"]+)"').Groups[1].Value
+if (@($workspaceVersion, $setupVersion) | Where-Object { $_ -ne $Version }) { throw "Version mismatch: want $Version; workspace=$workspaceVersion installer=$setupVersion" }
+Write-Host "Version $Version matches the workspace and installer manifests."
 
 $notesPath = Join-Path $Root "docs/releases/v$Version.md"
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "Write release notes first: $notesPath" }
@@ -38,51 +31,40 @@ foreach ($noteLine in ((Get-Content -LiteralPath $notesPath -Raw).Trim() -split 
 $notes = $plainLines -join "`n"
 if (-not $notes.Trim()) { throw 'Release notes are empty.' }
 
-& node --check ui/app.js
-if ($LASTEXITCODE -ne 0) { throw "Frontend syntax check failed." }
-& node --check installer-ui/ui/app.js
-if ($LASTEXITCODE -ne 0) { throw "Setup frontend syntax check failed." }
-& node --test tests/geometry.test.mjs scripts/tests/preview-geometry.test.mjs
-if ($LASTEXITCODE -ne 0) { throw "Preview geometry tests failed." }
-& cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
+& cargo test -p window_anchor -- --test-threads=1
 if ($LASTEXITCODE -ne 0) { throw "Rust tests failed." }
 
 $keyDir = Join-Path $env:USERPROFILE ".config\window-anchor"
 $keyPath = Join-Path $keyDir "updater.key"
 $passwordPath = Join-Path $keyDir "updater.password"
 if (-not (Test-Path -LiteralPath $keyPath) -or -not (Test-Path -LiteralPath $passwordPath)) { throw "Local updater signing key is missing from $keyDir. It must never be copied into the repository." }
-$env:TAURI_SIGNING_PRIVATE_KEY = $keyPath
-$env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
-& cargo tauri build
-if ($LASTEXITCODE -ne 0) { throw "Tauri release build failed." }
+$env:WINDOWANCHOR_SIGNING_PRIVATE_KEY = $keyPath
+$env:WINDOWANCHOR_SIGNING_KEY_PASSWORD = (Get-Content -LiteralPath $passwordPath -Raw).Trim()
 
-$bundleDir = Join-Path $Root "src-tauri/target/release/bundle/nsis"
-$fileName = "WindowAnchor_${Version}_x64-setup.exe"
-$engine = Join-Path $bundleDir $fileName
-if (-not (Test-Path -LiteralPath $engine -PathType Leaf)) { throw "Missing silent install engine: $engine" }
+& cargo build --release -p window_anchor
+if ($LASTEXITCODE -ne 0) { throw "CPUI release build failed." }
+$mainBuilt = Join-Path $Root "target/release/WindowAnchor.exe"
+if (-not (Test-Path -LiteralPath $mainBuilt -PathType Leaf)) { throw "Missing main binary: $mainBuilt" }
 
-# The signed Tauri bundle above is only the hidden install engine. Embed it in the
-# self-drawn setup host so the public installer opens the designed HTML interface.
 $payload = Join-Path $Root "installer-ui/assets/payload.exe"
-Copy-Item -LiteralPath $engine -Destination $payload -Force
-if ((Get-FileHash -Algorithm SHA256 -LiteralPath $engine).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $payload).Hash) { throw "Embedded engine copy does not match the build output." }
+Copy-Item -LiteralPath $mainBuilt -Destination $payload -Force
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $mainBuilt).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $payload).Hash) { throw "Embedded payload copy does not match the build output." }
 & cargo build --release --manifest-path installer-ui/Cargo.toml
-if ($LASTEXITCODE -ne 0) { throw "Visual setup host build failed." }
+if ($LASTEXITCODE -ne 0) { throw "CPUI installer build failed." }
 $setupBuilt = Join-Path $Root "installer-ui/target/release/window-anchor-setup.exe"
-if (-not (Test-Path -LiteralPath $setupBuilt -PathType Leaf)) { throw "Missing visual setup host: $setupBuilt" }
+if (-not (Test-Path -LiteralPath $setupBuilt -PathType Leaf)) { throw "Missing installer: $setupBuilt" }
 
 $dist = Join-Path $Root "dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
+$fileName = "WindowAnchor_${Version}_x64-setup.exe"
 $installer = Join-Path $dist $fileName
 Copy-Item -LiteralPath $setupBuilt -Destination $installer -Force
 $signatureFile = "$installer.sig"
 if (Test-Path -LiteralPath $signatureFile) { Remove-Item -LiteralPath $signatureFile -Force }
-# cargo-tauri's build command accepts a key path in TAURI_SIGNING_PRIVATE_KEY; the standalone signer reads that variable as key material, so clear it before using --private-key-path.
-Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
-& cargo tauri signer sign --private-key-path $keyPath --password $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD --app-version $Version $installer
-if ($LASTEXITCODE -ne 0) { throw "Updater signing of the visual installer failed." }
-Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
-Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
+& cargo run --release -p window-anchor-sign -- $installer $Version
+if ($LASTEXITCODE -ne 0) { throw "Updater signing of the installer failed." }
+Remove-Item Env:WINDOWANCHOR_SIGNING_KEY_PASSWORD -ErrorAction SilentlyContinue
+Remove-Item Env:WINDOWANCHOR_SIGNING_PRIVATE_KEY -ErrorAction SilentlyContinue
 if (-not (Test-Path -LiteralPath $signatureFile -PathType Leaf)) { throw "Missing updater signature: $signatureFile" }
 $signature = (Get-Content -LiteralPath $signatureFile -Raw).Trim()
 if (-not $signature) { throw "Updater signature is empty." }

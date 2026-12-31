@@ -2,15 +2,15 @@
 
 让常用的窗口回到熟悉的位置。WindowAnchor 是一个只做窗口归位的 Windows 桌面工具：你摆好一次窗口，它记下显示器、可见外框的位置和大小，以及窗口状态；下次重新打开这个程序时，新出现的第一扇主窗口会按规则摆放一次。
 
-界面用原生 Tauri 2 WebView 实现，后端是 Rust。它不会启动应用，也不会把窗口内容、标题或屏幕画面写进配置和日志。
+主程序和安装器都使用 CPUI 0.4.3 原生界面（CPU 渲染，不依赖 WebView），后端与界面都在同一个 Rust 可执行文件里。它不会启动应用，也不会把窗口内容、标题或屏幕画面写进配置和日志。
 
 ## 安装
 
 从 [GitHub Releases](https://github.com/QIUZAIYOU/WindowAnchor/releases) 获取最新的 `WindowAnchor_<版本>_x64-setup.exe`，双击后会打开应用自绘的安装界面。当前安装包面向 Windows 10/11 x64，准备页会识别全新安装、覆盖更新、同版修复或更高版本。
 
 - 安装位置：`D:\QIAN\WindowAnchor\WindowAnchor.exe`。新安装会在安装目录下准备 `data`、`config`、`logs` 三个文件夹，分别保存运行数据、配置文件和运行日志；旧版本留下的规则、运行记录和日志在覆盖时保留。
-- 安装器会创建开始菜单快捷方式和卸载登记；桌面快捷方式可在准备页取消勾选。开始安装时 Windows 会请求管理员权限，确认后 WindowAnchor 才会以管理员身份运行。
-- 应用和安装界面都需要 Microsoft Edge WebView2 Runtime。Windows 11 通常已经带有；Windows 10 缺少时请先安装 WebView2 Runtime，再运行安装包。
+- 安装器会创建开始菜单和桌面快捷方式，并登记卸载信息。开始安装时 Windows 会请求管理员权限，确认后 WindowAnchor 才会以管理员身份运行。
+- 主程序与安装界面都是 CPUI 原生绘制，不需要 Microsoft Edge WebView2 Runtime。
 - 仓库里的 `dist/` 是本地最近一次构建的输出，发布后的下载地址以 Releases 为准。
 - 安装版是 Windows 图形程序，启动后只有主窗口或托盘图标，不会附带终端窗口。
 
@@ -70,7 +70,7 @@
 
 ## 外观与主题
 
-在「设置 → 外观」里可以在跟随系统、浅色、深色之间切换。默认跟随系统，Windows 切换深浅色后界面会一起变化；手动选定后固定使用该主题。选择保存在 `config.json` 的 `settings.theme`，旧配置没有这一项时按跟随系统处理。深色主题沿用松绿与青柠的强调色，覆盖规则、显示设备、运行记录、设置页和所有弹窗；安装器和录制浮钮保持原有配色。
+在「设置 → 外观」里可以在跟随系统、浅色、深色之间切换。默认跟随系统，Windows 切换深浅色后界面会一起变化；手动选定后固定使用该主题。选择保存在 `config.json` 的 `settings.theme`，旧配置没有这一项时按跟随系统处理。深色主题沿用松绿与青柠的强调色，覆盖规则、显示设备、运行记录、设置页和所有弹窗；安装器使用浅色的 Calm Instrument 配色，录制浮钮保持深绿与青柠。
 
 ## 卸载与数据
 
@@ -96,11 +96,11 @@
 
 ## 安装与覆盖更新
 
-运行安装程序时 Windows 会请求管理员权限，这是为了能可靠地关闭同样以管理员身份运行的旧实例并替换它的文件。已安装时，安装器从登记里恢复原安装位置；没有登记就装到 `%LOCALAPPDATA%\Programs\WindowAnchor`。新版会直接覆盖旧版，不调用旧卸载器，也不提供卸载、目录或开始菜单文件夹的选项。
+运行安装程序时 Windows 会请求管理员权限，这是为了能可靠地关闭同样以管理员身份运行的旧实例并替换它的文件。安装位置固定为 `D:\QIAN\WindowAnchor`；从较早版本升级时，安装器会清理旧安装位置登记的 `WindowAnchor.exe` 和 `uninstall.exe`，规则、记录和日志保留在原处。安装器不提供安装目录或开始菜单文件夹选项。
 
-开始替换前，安装器用 Windows Restart Manager 关闭持有安装目录里 `WindowAnchor.exe` 的进程，包括托盘或隐藏窗口里的实例。同版覆盖按修复安装处理，机器上有更新版本时准备页会停用继续按钮。关闭失败可以重试，此时旧版本和登记都保持原样。程序替换先在安装目录的临时文件夹里准备好，再换入旧文件；失败会恢复旧版，诊断保存在 `%LOCALAPPDATA%\WindowAnchor-Setup\installer-diagnostics.log`。
+开始替换前，安装器会结束 `WindowAnchor.exe` 进程（包括托盘或隐藏窗口里的实例）。同版覆盖按修复安装处理，机器上有更新版本时准备页会停用继续按钮。程序替换先在安装目录的 `.windowanchor-setup` 里准备好，再把旧文件移到 `.windowanchor-previous` 备份后换入；失败会恢复旧版，诊断保存在 `%LOCALAPPDATA%\WindowAnchor-Setup\installer-diagnostics.log`。
 
-覆盖更新保留规则、运行记录、日志、备份、已有的自定义存储位置与开机启动设置，也不删除已有的开始菜单或桌面快捷方式。新安装会创建空的 `data`、`config`、`logs`；只有极旧的版本把文件留在 `%LOCALAPPDATA%\WindowAnchor\` 时，安装器才先复制到 `<安装目录>\data` 暂存并保留原件，随后由应用首次启动拆分到三个默认目录。命令行仍支持 `/S`（静默）、`/P`（被动进度）、`/UPDATE`、`/R`（结束后运行）和 `/NS`（不创建快捷方式）。
+覆盖更新保留规则、运行记录、日志、备份、已有的自定义存储位置与开机启动设置，也不删除已有的开始菜单或桌面快捷方式（安装器会刷新它们）。新安装会创建空的 `data`、`config`、`logs`；只有极旧的版本把文件留在 `%LOCALAPPDATA%\WindowAnchor\` 时，安装器才先复制到 `<安装目录>\data` 暂存并保留原件，随后由应用首次启动拆分到三个默认目录。命令行支持 `--silent`（静默安装并启动）、`--uninstall`（卸载）和 `--update`（图形界面自动开始更新）。
 
 ## 在线更新与隐私
 
@@ -110,7 +110,7 @@
 - **显示更新通知**：发现新版本或下载完成时发一条系统通知。
 - **更新后显示更新内容**：更新重启后自动打开一次这一版的更新说明。
 
-下载与安装需要你点“立即安装”；安装时由 Tauri Updater 校验发布签名，然后交给 NSIS 更新并重新打开 WindowAnchor。更新不会改动规则与活动。
+下载与安装需要你点“立即安装”；安装时程序用内置 minisign 公钥校验发布签名，再启动 CPUI 安装器静默更新并重新打开 WindowAnchor。更新不会改动规则与活动。
 
 这是唯一会联网的功能：平时规则、活动、日志都只在本机；检查和下载会连接 `api.github.com`，下载时还可能经 `github.com` 或 `objects.githubusercontent.com` 跳转。不会上传规则、窗口信息或日志。
 
@@ -122,40 +122,42 @@
 
 ## 从源码构建
 
-需要 Windows x64、Rust 1.101 或更新版本的稳定工具链、`cargo-tauri` 2.x（与锁文件配套使用），跑前端检查时还需要 Node.js；Python + Pillow 只在重新生成图标或安装器品牌位图时使用（`python scripts/make-installer-art.py`）。应用界面是 `ui/` 下的原生 HTML/CSS/ES modules，没有前端构建步骤。安装器界面在 `installer-ui/ui/`，由独立的 Tauri 窗口承载。
+需要 Windows x64、Rust 1.101 或更新版本的稳定工具链；Node.js 与 Python + Pillow 只在重新生成图标或品牌位图时使用。界面全部由 CPUI 0.4.3 绘制，没有 HTML/CSS/JS 前端，也没有 WebView 依赖。
 
 ```powershell
-# 后端单测；真实 Win32 窗口测试会短暂创建窗口
-cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=1
-# 只构建后台安装引擎（scripts/release.ps1 会另做自绘安装界面）
-cargo tauri build
-# 只验证前端语法
-node --check ui/app.js
-node --check installer-ui/ui/app.js
+# 单测；真实 Win32 窗口测试会短暂创建窗口
+cargo test -p window_anchor -- --test-threads=1
+# 只构建主程序
+cargo build --release -p window_anchor
+# 构建安装器（需要先把主程序复制到 installer-ui/assets/payload.exe）
+cargo build --release --manifest-path installer-ui/Cargo.toml
 ```
 
-后台安装引擎默认在 `src-tauri/target/release/bundle/nsis/`。`.cargo/config.toml` 为 MSVC 开启静态 CRT。正式安装包要把这个引擎复制到 `installer-ui/assets/payload.exe`，再用 `cargo build --release --manifest-path installer-ui/Cargo.toml` 构建自绘安装器；该负载文件是构建产物，不提交到仓库。
+主程序输出在 `target/release/WindowAnchor.exe`；安装器输出在 `installer-ui/target/release/window-anchor-setup.exe`。`.cargo/config.toml` 为 MSVC 开启静态 CRT。`installer-ui/assets/payload.exe` 是构建产物，不提交到仓库；`build.rs` 在没有载荷时会写入空占位，并在运行时给出明确错误。
 
 ## 发版
 
-`scripts/release.ps1` 先核对应用和安装器在 `Cargo.toml`、`tauri.conf.json`、`Cargo.lock` 里的版本一致，再跑语法检查、预览几何测试和 Rust 单测。随后读取本机签名密钥构建应用和后台引擎，把当前引擎嵌入自绘安装器，给最终对外发布的安装包加上更新签名，组装 `latest.json` 并复制到 `dist/`。最后推送标签并用 `gh` 创建或更新 GitHub Release。仓库可见性不会被脚本修改。
+`scripts/release.ps1` 先核对工作区 `Cargo.toml` 与安装器 `Cargo.toml` 的版本一致，再跑 Rust 单测。随后读取本机签名密钥构建主程序，把它复制为安装器载荷并构建 CPUI 安装器，用 `window-anchor-sign` 给最终安装包加上更新签名，组装 `latest.json` 并复制到 `dist/`。最后推送标签并用 `gh` 创建或更新 GitHub Release。仓库可见性不会被脚本修改。
 
 ```powershell
-# 先同步应用和 installer-ui 各自三处版本，并在 docs/releases/v<版本>.md 写发布说明
-# Cargo.lock 里两处包版本也要一起更新；release.ps1 会先校验，不一致就停止。
+# 先在 Cargo.toml 与 installer-ui/Cargo.toml 同步版本，并在 docs/releases/v<版本>.md 写发布说明
 git add -A; git commit -m "release: v<版本>"; git push origin main
 .\scripts\release.ps1 -Version <版本>                # 测试、签名构建、标签、上传
 .\scripts\release.ps1 -Version <版本> -BuildOnly     # 只本地构建，不打标签不上传
 ```
 
-签名密钥只放在本机 `%USERPROFILE%\.config\window-anchor\`：`updater.key`、`updater.key.pub`、`updater.password`。对应公钥写在 `src-tauri/tauri.conf.json` 的 updater 配置里。私钥和密码不在仓库、不在构建产物里；脚本不会打印它们。`scripts/nsis/` 固定了 Tauri CLI 2.12.4 的 NSIS 模板：安装器以管理员运行，沿用当前用户的安装位置；准备页、原生进度页和完成页使用 `src-tauri/icons/installer/` 的品牌位图。模板负责精确关闭旧实例和可回滚的原地覆盖，卸载保留用户数据。
+签名密钥只放在本机 `%USERPROFILE%\.config\window-anchor\`：`updater.key`、`updater.key.pub`、`updater.password`。对应公钥内嵌在 `crates/window-anchor/src/updater.rs` 里。私钥和密码不在仓库、不在构建产物里；脚本不会打印它们。
 
 ## 目录
 
 - `src-tauri/src/`：Rust 后端。`model` 处理规则与按布局适配，`platform` 读取显示器身份、按 DWM 可见外框移动 Win32 窗口，`watcher` 处理新窗口，`commands` 暴露给界面，`store` 负责原子持久化，`updater` 处理签名更新。
 - `ui/`：8 个界面状态的实现、图标 sprite、设计 tokens、深色主题样式表（`theme-dark.css`）和少量生产态样式补丁。
-- `design/window-anchor/` 与 `design/window-anchor-dark/`：浅色与深色的静态设计稿，供对照。
+- `design/window-anchor/` 与 `design/window-anchor-dark/`：浅色与深色的静态设计稿，供## 目录
+
+- `crates/window-anchor/src/`：主程序。`model` 处理规则与按布局适配，`platform` 读取显示器身份、按 DWM 可见外框移动 Win32 窗口，`watcher` 处理新窗口，`commands` 提供服务函数，`store` 负责原子持久化，`updater` 处理签名更新；`app.rs`、`dialogs.rs`、`page_*.rs`、`overlay.rs`、`theme.rs`、`ui_helpers.rs` 是 CPUI 界面。
+- `crates/window-anchor-sign/`：发布签名工具（minisign）。
+- `installer-ui/`：CPUI 安装器，内嵌主程序载荷。
+- `design/window-anchor/` 与 `design/window-anchor-dark/`：浅色与深色的静态设计稿，仅作对照，不参与构建。
 - `assets/` 与 `scripts/make-icon.py`：应用图标源文件与生成脚本。
-- `src-tauri/tauri.conf.json`、`capabilities/default.json`、`icons/`：Tauri 应用配置与权限。
 
 MIT © QIUZAIYOU
