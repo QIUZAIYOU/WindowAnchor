@@ -4,7 +4,7 @@ members = ["crates/window-anchor", "crates/window-anchor-sign"]
 exclude = ["installer-ui"]
 
 [workspace.package]
-version = "1.7.3"
+version = "1.7.4"
 edition = "2021"
 rust-version = "1.101"
 

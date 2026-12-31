@@ -12,4 +12,11 @@ fn main() {
     } else {
         fs::write(&dst, []).expect("write empty payload placeholder");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        let mut res = winresource::WindowsResource::new();
+        res.set_icon("assets/icon.ico");
+        res.set("ProductName", "WindowAnchor");
+        res.set("FileDescription", "WindowAnchor 安装程序");
+        res.compile().expect("embed installer icon resource");
+    }
 }

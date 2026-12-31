@@ -34,12 +34,21 @@ pub fn category(exe: &str) -> Option<ProgramCategory> {
 /// Missing resources, or names made only of qualifiers, fall back to the executable stem.
 pub fn display_name(exe: &str) -> String {
     if let Some(category) = category(exe) { return category.display_name().to_string(); }
-    if let Some(name) = version_resource_name(exe) {
-        let cleaned = clean_program_name(&name);
-        if !cleaned.is_empty() { return cleaned; }
-    }
-    let fallback = std::path::Path::new(exe).file_stem().and_then(|s| s.to_str()).unwrap_or(exe);
-    clean_program_name(fallback)
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let key = crate::model::exe_key(exe);
+    let cache = NAMES.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(name) = cache.lock().ok().and_then(|map| map.get(&key).cloned()) { return name; }
+    let name = version_resource_name(exe)
+        .map(|name| clean_program_name(&name))
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| {
+            let fallback = std::path::Path::new(exe).file_stem().and_then(|s| s.to_str()).unwrap_or(exe);
+            clean_program_name(fallback)
+        });
+    if let Ok(mut map) = cache.lock() { map.insert(key, name.clone()); }
+    name
 }
 
 fn version_resource_name(exe: &str) -> Option<String> {

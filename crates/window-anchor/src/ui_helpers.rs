@@ -128,7 +128,7 @@ pub fn icon_button(ui: &mut Ui<'_>, icon: IconName, tooltip: &str, enabled: bool
     clicked && enabled
 }
 
-/// The rail version button: shows download progress and the new-version dot.
+/// The rail version button: native button so clicks, focus and accessibility stay reliable.
 pub fn rail_version_button(ui: &mut Ui<'_>, version: &str, view: &crate::updater::UpdateView) -> bool {
     use crate::updater::UpdatePhase;
     let latest = view.version.as_deref().unwrap_or("");
@@ -141,27 +141,31 @@ pub fn rail_version_button(ui: &mut Ui<'_>, version: &str, view: &crate::updater
     if checking { title = "正在检查更新…".into(); }
     if offer { title = if view.phase == UpdatePhase::Downloaded { format!("v{latest} 已下载完成，点击查看") } else if view.phase == UpdatePhase::Available { format!("发现新版本 v{latest}，点击查看") } else { "更新没有完成，点击查看".into() }; }
     if downloading { title = match view.progress { Some(p) => format!("正在下载 v{latest}：{p}%"), None => format!("正在下载 v{latest}…") }; }
-    let style = Style::column().min_w(74.0).px(6.0).py(3.0).rounded(6.0).gap(3.0);
-    let (_, resp) = ui.container(style).hover(|s| s.bg(Color::hex(0xFFFFFF).alpha(0.06))).children_with_response(|ui| {
-        ui.row().w_fill().gap(5.0).items_center().children(|ui| {
-            let ic = if downloading { IconName::Download } else if checking { IconName::Loader } else if offer { if view.phase == UpdatePhase::Error { IconName::Warning } else { IconName::Download } } else { IconName::Refresh };
-            let _ = ui.icon(ic).size(13.0).text_color(if offer { lime() } else { color });
-            ui.text(format!("v{version}")).text_size(11.0).mono().text_color(if offer { bright } else { color });
-            if downloading { if let Some(p) = view.progress { ui.text(format!("{p}%")).text_size(10.0).text_color(bright); } }
-            if offer { ui.container(Style::row().w(6.0).h(6.0).rounded(3.0).bg(lime())); }
-        });
-        if downloading {
-            let track = Style::row().w_fill().h(3.0).rounded(2.0).bg(Color::hex(0xFFFFFF).alpha(0.10));
-            ui.container(track).children(|ui| {
-                if let Some(p) = view.progress {
-                    ui.container(Style::row().w(Sizing::Percent((p as f32 / 100.0).clamp(0.02, 1.0))).h(3.0).rounded(2.0).bg(lime()));
-                } else {
-                    ui.container(Style::row().w(Sizing::Percent(0.4)).h(3.0).rounded(2.0).bg(lime()));
-                }
-            });
-        }
+    let ic = if downloading { IconName::Download } else if checking { IconName::Loader } else if offer { if view.phase == UpdatePhase::Error { IconName::Warning } else { IconName::Download } } else { IconName::Refresh };
+    let mut th = ui.theme();
+    th.font_size_sm = 11.0;
+    th.foreground = if offer || downloading { bright } else { color };
+    th.muted = Color::hex(0xFFFFFF).alpha(0.08);
+    let clicked = ui.with_theme(th, |ui| {
+        ui.button(format!("v{version}"))
+            .ghost()
+            .small()
+            .icon(ic)
+            .w(84)
+            .aria_label(title.clone())
+            .clicked()
     });
-    resp.clicked()
+    if downloading {
+        let track = Style::row().w(84.0).h(3.0).rounded(2.0).bg(Color::hex(0xFFFFFF).alpha(0.10));
+        ui.container(track).children(|ui| {
+            if let Some(p) = view.progress {
+                ui.container(Style::row().w(Sizing::Percent((p as f32 / 100.0).clamp(0.02, 1.0))).h(3.0).rounded(2.0).bg(lime()));
+            } else {
+                ui.container(Style::row().w(Sizing::Percent(0.4)).h(3.0).rounded(2.0).bg(lime()));
+            }
+        });
+    }
+    clicked
 }
 
 // ── containers ─────────────────────────────────────────────────────────────

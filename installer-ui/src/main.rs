@@ -3,6 +3,7 @@
 use cpui::{App, Color, IconName, Options, Theme, Ui};
 use std::fs;
 use std::io::Write;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -309,6 +310,46 @@ fn uninstall() -> Result<(), String> {
     Ok(())
 }
 
+fn apply_installer_icon() -> bool {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::Shell::ExtractIconExW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, SendMessageW, HICON, ICON_BIG, ICON_SMALL, WM_SETICON};
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut found: isize = 0;
+    unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> i32 {
+        let out = &mut *(data as *mut isize);
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        if pid != std::process::id() { return 1; }
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        if len > 0 {
+            let mut buffer = vec![0u16; len as usize + 1];
+            let copied = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+            if copied > 0 {
+                let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+                if String::from_utf16_lossy(&buffer[..end]) == "WindowAnchor 安装" {
+                    *out = hwnd as isize;
+                    return 0;
+                }
+            }
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(find), &mut found as *mut _ as LPARAM) };
+    if found == 0 { return false; }
+    let mut large: HICON = std::ptr::null_mut();
+    let mut small: HICON = std::ptr::null_mut();
+    let count = unsafe { ExtractIconExW(exe_w.as_ptr(), 0, &mut large, &mut small, 1) };
+    if count == 0 { return false; }
+    let hwnd = found as HWND;
+    unsafe {
+        if !large.is_null() { SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, large as isize); }
+        if !small.is_null() { SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small as isize); }
+    }
+    true
+}
+
 #[derive(Default)]
 struct SetupTheme;
 
@@ -387,6 +428,7 @@ struct SetupApp {
     error: String,
     auto_started: bool,
     busy: bool,
+    icon_applied: bool,
 }
 
 impl SetupApp {
@@ -399,7 +441,7 @@ impl SetupApp {
             _ => "downgrade",
         };
         let update_flow = std::env::args().any(|a| a.eq_ignore_ascii_case("--update") || a.eq_ignore_ascii_case("/UPDATE"));
-        Self { target: PathBuf::from(DEFAULT_TARGET), installed: old, mode, update_flow, stage: 0, progress: 0, stage_text: "准备安装".into(), rx: None, error: String::new(), auto_started: false, busy: false }
+        Self { target: PathBuf::from(DEFAULT_TARGET), installed: old, mode, update_flow, stage: 0, progress: 0, stage_text: "准备安装".into(), rx: None, error: String::new(), auto_started: false, busy: false, icon_applied: false }
     }
 
     fn start_install(&mut self, ui: &mut Ui<'_>) {
@@ -447,6 +489,7 @@ impl SetupApp {
 
 impl App for SetupApp {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        if !self.icon_applied && apply_installer_icon() { self.icon_applied = true; }
         self.drain(ui);
         if self.update_flow && !self.auto_started && self.stage == 0 && self.mode != "downgrade" {
             self.auto_started = true;

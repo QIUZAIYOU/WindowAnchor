@@ -12,6 +12,9 @@ default-run = "WindowAnchor"
 name = "WindowAnchor"
 path = "src/main.rs"
 
+[build-dependencies]
+winresource = "0.1"
+
 [dependencies]
 cpui = { version = "0.4.3", features = ["png"] }
 cpui-desktop = "0.4.3"

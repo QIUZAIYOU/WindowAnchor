@@ -2,7 +2,7 @@ use crate::model::{exe_key, Monitor, OpenProgram, Rect, RecordedPlacement, Rule,
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{c_void, OsString};
 use std::mem::{size_of, zeroed};
-use std::os::windows::ffi::OsStringExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::ptr;
 use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
 use std::thread;
@@ -19,6 +19,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI};
+use windows_sys::Win32::UI::Shell::ExtractIconExW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use winreg::enums::HKEY_LOCAL_MACHINE;
 use winreg::RegKey;
@@ -730,6 +731,42 @@ pub fn own_main_window() -> isize {
     unsafe { EnumWindows(Some(find), &mut context as *mut _ as LPARAM) };
     found = context.2;
     found
+}
+
+/// Loads the executable's embedded icon and sets both big and small window icons. CPUI/winit
+/// leaves ICON_BIG unset here, which makes the taskbar fall back to the generic document icon.
+pub fn apply_main_window_icon() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let exe_w: Vec<u16> = exe.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut found: isize = 0;
+    unsafe extern "system" fn find(hwnd: HWND, data: LPARAM) -> BOOL {
+        let out = &mut *(data as *mut isize);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid != std::process::id() { return 1; }
+        let len = GetWindowTextLengthW(hwnd);
+        if len > 0 {
+            let mut buffer = vec![0u16; len as usize + 1];
+            let copied = GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32);
+            if copied > 0 && wide_string(&buffer[..copied as usize]) == "WindowAnchor" {
+                *out = hwnd as isize;
+                return 0;
+            }
+        }
+        1
+    }
+    unsafe { EnumWindows(Some(find), &mut found as *mut _ as LPARAM) };
+    if found == 0 { return false; }
+    let mut large: HICON = ptr::null_mut();
+    let mut small: HICON = ptr::null_mut();
+    let count = unsafe { ExtractIconExW(exe_w.as_ptr(), 0, &mut large, &mut small, 1) };
+    if count == 0 { return false; }
+    let hwnd = found as HWND;
+    unsafe {
+        if !large.is_null() { SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, large as isize); }
+        if !small.is_null() { SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small as isize); }
+    }
+    true
 }
 
 /// winit stops delivering repaint requests while its viewport is hidden. Show the native window

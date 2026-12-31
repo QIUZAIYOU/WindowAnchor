@@ -234,6 +234,7 @@ pub struct App {
     pub live_in_flight: bool,
     pub running_exes: HashSet<String>,
     pub running_in_flight: bool,
+    pub last_running_refresh: Instant,
     pub icons: HashMap<String, Bitmap>,
     pub icons_requested: HashSet<String>,
     pub icon_failed: HashSet<String>,
@@ -256,6 +257,7 @@ pub struct App {
     pub applied_theme: Option<ThemePreference>,
     pub picker_in_flight: bool,
     pub focused_once: bool,
+    pub icon_applied: bool,
     pub test_mode: bool,
 }
 
@@ -273,13 +275,13 @@ impl App {
             notifications: None, page: Page::Rules, snapshot, toast: None, modal: Modal::None,
             search: String::new(), selected_exe: selected, draft, draft_dirty: false, field_errors: HashMap::new(),
             target_menu: false, more_menu: false, rule_busy: None, live: None, live_in_flight: false,
-            running_exes: HashSet::new(), running_in_flight: false, icons: HashMap::new(),
+            running_exes: HashSet::new(), running_in_flight: false, last_running_refresh: Instant::now() - Duration::from_secs(10), icons: HashMap::new(),
             icons_requested: HashSet::new(), icon_failed: HashSet::new(),
             activity_filter: 0, activity_expanded: false, storage_busy: false, pending_folder_kind: None,
             update_view: update_view.clone(), last_update_phase: update_view.phase.clone(), prompt_update: false,
             last_offer_refresh: Instant::now(), tx, rx, started: false, background_requested: background,
             pending_hide: false, tick: Instant::now(), last_snapshot_refresh: Instant::now(),
-            last_auto_check: Instant::now(), applied_theme: None, picker_in_flight: false, focused_once: false,
+            last_auto_check: Instant::now(), applied_theme: None, picker_in_flight: false, focused_once: false, icon_applied: false,
             test_mode: std::env::var_os("WINDOWANCHOR_TEST_UI").is_some(),
         };
         // Release notes queued by the previous update are shown once.
@@ -536,9 +538,11 @@ impl App {
                 }
             }
         }
-        if self.page == Page::Rules && !self.running_in_flight {
+        // Poll running state on a timer; polling every frame creates a wake loop (thread -> Msg -> wake).
+        if self.page == Page::Rules && !self.running_in_flight && self.last_running_refresh.elapsed() >= Duration::from_secs(3) {
             let exes: Vec<String> = self.snapshot.rules.iter().map(|r| r.exe.clone()).collect();
             if !exes.is_empty() {
+                self.last_running_refresh = Instant::now();
                 self.running_in_flight = true;
                 self.bg(move || Msg::Running(commands::get_running_programs(exes).unwrap_or_default()));
             }
@@ -551,7 +555,7 @@ impl App {
         if !wanted.is_empty() {
             self.bg(move || Msg::Icons(commands::get_program_icons(wanted)));
         }
-        ui.request_repaint_after(Duration::from_millis(500));
+        ui.request_repaint_after(Duration::from_secs(1));
     }
 
     fn update_tick(&mut self, ui: &mut Ui<'_>) {
@@ -642,7 +646,9 @@ impl App {
                         });
                     if resp.clicked() { go = Some(Page::Settings); }
                     ui.spacer();
-                    if h::rail_version_button(ui, &version, &update_view) { self.open_rail_update(); }
+                    ui.column().items_end().gap(2.0).children(|ui| {
+                        if h::rail_version_button(ui, &version, &update_view) { self.open_rail_update(); }
+                    });
                 });
                 let _ = ready;
                 if let Some(target) = go { self.navigate(target); }
@@ -807,6 +813,7 @@ impl App {
     }
 
     pub fn on_frame(&mut self, ui: &mut Ui<'_>) {
+        if !self.icon_applied && crate::platform::apply_main_window_icon() { self.icon_applied = true; }
         // Theme preference changes apply immediately.
         let pref = self.snapshot.settings.theme;
         if self.applied_theme != Some(pref) {
