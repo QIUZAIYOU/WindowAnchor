@@ -674,16 +674,16 @@ fn live_status(app: &mut App, ui: &mut Ui<'_>, rule: &RuleView) {
                 let state_color = if minimized { h::amber(&t) } else { h::teal(&t) };
                 let value_color = if minimized { if t.is_dark() { Color::hex(0xE8C08A) } else { Color::hex(0x644B22) } } else { t.foreground };
                 let dot_color = if minimized { h::amber(&t) } else { h::teal(&t) };
-                let state_icon = if minimized { IconName::Minus } else if maximized { IconName::WindowMaximize } else { IconName::Success };
+                let state_icon = if minimized { IconName::Minus } else if maximized { IconName::Expand } else { IconName::Success };
                 let main = |ui: &mut Ui<'_>| {
                     ui.row().w_fill().flex_wrap().gap_x(9.0).gap_y(3.0).items_center().children(|ui| {
                         ui.row().gap(5.0).items_center().children(|ui| {
                             ui.container(Style::row().w(6.0).h(6.0).rounded(3.0).bg(dot_color));
                             ui.text("当前状态").text_size(11.0).font_semibold().text_color(t.muted_foreground);
                         });
-                        ui.row().gap(4.0).items_center().children(|ui| {
+                        ui.container(Style::row().h(18.0).gap(4.0).items_center()).children(|ui| {
                             let _ = ui.icon(state_icon).size(13.0).text_color(state_color);
-                            ui.text(state_label).text_size(12.0).font_semibold().text_color(state_color);
+                            ui.text(state_label).text_size(12.0).font_semibold().text_color(state_color).line_height(16.0);
                         });
                         let _ = ui.icon(IconName::Monitor).size(13.0).text_color(h::muted2(&t));
                         ui.text(h::truncate_mid(&s.monitor, 20)).text_size(11.0).text_color(t.muted_foreground);

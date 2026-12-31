@@ -1,6 +1,6 @@
 [package]
 name = "window_anchor_setup"
-version = "1.7.4"
+version = "1.7.5"
 edition = "2021"
 rust-version = "1.101"
 description = "WindowAnchor 安装器（CPUI 原生界面）"

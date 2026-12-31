@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "window_anchor_setup"
-version = "1.7.4"
+version = "1.7.5"
 dependencies = [
  "cpui",
  "windows-sys 0.59.0",

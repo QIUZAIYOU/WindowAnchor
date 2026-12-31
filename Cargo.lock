@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "window-anchor-sign"
-version = "1.7.4"
+version = "1.7.5"
 dependencies = [
  "base64",
  "minisign",
@@ -3113,7 +3113,7 @@ dependencies = [
 
 [[package]]
 name = "window_anchor"
-version = "1.7.4"
+version = "1.7.5"
 dependencies = [
  "base64",
  "cpui",
